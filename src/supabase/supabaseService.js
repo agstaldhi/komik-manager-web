@@ -114,6 +114,23 @@ export const deleteComic = async (comicId) => {
   }
 };
 
+// Bulk delete comics
+export const deleteComicsBulk = async (comicIds) => {
+  if (!Array.isArray(comicIds) || comicIds.length === 0) return [];
+  try {
+    const { error } = await supabase
+      .from("comics")
+      .delete()
+      .in("id", comicIds);
+
+    if (error) throw error;
+    return comicIds;
+  } catch (error) {
+    console.error("Error bulk deleting comics:", error);
+    throw error;
+  }
+};
+
 // Bulk upload
 export const bulkUploadComics = async (comicsArray) => {
   try {

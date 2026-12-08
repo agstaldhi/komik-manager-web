@@ -1,111 +1,88 @@
-import { motion } from "framer-motion";
-import { useTheme } from "../context/ThemeContext";
-import { BookOpen, Database, Shield, Zap } from "lucide-react";
+import { BookOpen, Database, Edit3, Shield } from "lucide-react";
 
 export const About = () => {
-  const { darkMode } = useTheme();
-
-  const pageVariants = {
-    initial: { opacity: 0, y: 15 },
-    animate: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-    exit: { opacity: 0, y: -15 }
-  };
-
-  const features = [
+  const capabilities = [
     {
-      icon: <BookOpen className="w-6 h-6 text-emerald-500" />,
-      title: "Comic cataloging",
-      desc: "Track read status and record episodes for your entire collection in a unified location."
+      icon: BookOpen,
+      title: "Titles and alternative names",
+      desc: "Record primary titles, alternative titles, reading links, cover art, and your last read episode in one searchable catalog.",
     },
     {
-      icon: <Zap className="w-6 h-6 text-indigo-500" />,
-      title: "Anime customizer",
-      desc: "Customize your environment. Choose your favorite active character and watch the app's colors adapt."
+      icon: Edit3,
+      title: "Inline episode updates",
+      desc: "Double-click any episode number directly in the table to update your reading progress without opening a full form.",
     },
     {
-      icon: <Database className="w-6 h-6 text-blue-500" />,
-      title: "Import / Export tools",
-      desc: "Easily backup or transfer catalogs using standard JSON and CSV files with duplicate checks."
+      icon: Database,
+      title: "JSON, CSV backups and duplicate checks",
+      desc: "Export or batch import your catalog anytime and scan for overlapping titles or URLs before duplicates build up.",
     },
     {
-      icon: <Shield className="w-6 h-6 text-red-500" />,
-      title: "NSFW content filters",
-      desc: "Safely browse with filters to hide or display mature content depending on your authentication role."
-    }
+      icon: Shield,
+      title: "Role-based session access",
+      desc: "Google sign-in unlocks full catalog editing and bulk actions, while Guest Mode provides safe view-only browsing.",
+    },
   ];
 
   return (
-    <motion.div
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="max-w-4xl mx-auto space-y-8"
-    >
-      {/* Brand Header */}
-      <div className="p-8 sm:p-10 rounded-[2.5rem] border border-zinc-100 dark:border-zinc-900 bg-white/40 dark:bg-black/30 backdrop-blur-md text-center relative overflow-hidden shadow-xl">
-        <div className="absolute -top-10 -left-10 w-28 h-28 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute -bottom-10 -right-10 w-28 h-28 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
-
-        <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 mb-4 uppercase tracking-widest">
-          Personal Project
-        </span>
-        <h2 className="text-4xl sm:text-5xl font-black tracking-tight text-zinc-950 dark:text-zinc-50 leading-none mb-4">
+    <div className="max-w-5xl mx-auto space-y-10">
+      <section className="pb-6 border-b border-line-subtle space-y-3">
+        <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-ink-primary">
           About Comic Gio
-        </h2>
-        <p className="text-sm sm:text-base text-zinc-500 dark:text-zinc-400 font-medium leading-relaxed max-w-2xl mx-auto">
-          Comic Gio is a futuristic personal comic manager dashboard designed to keep track of reading progress seamlessly. Tailored with reactive gradients, high performance animations, and anime characters selector.
+        </h1>
+        <p className="text-base text-ink-secondary leading-relaxed max-w-2xl">
+          Comic Gio is a personal archive built to keep track of comics, manga, and manhwa reading progress across external reading sites.
         </p>
-      </div>
+      </section>
 
-      {/* Grid Features */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {features.map((feature, idx) => (
-          <div
-            key={idx}
-            className="p-6 rounded-[2rem] border border-zinc-100 dark:border-zinc-900 bg-white/40 dark:bg-black/30 backdrop-blur-md flex gap-4 transition-all duration-300 hover:shadow-lg hover:shadow-emerald-500/5 group"
-          >
-            <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/50 dark:border-zinc-900/60 h-fit group-hover:scale-105 transition-transform duration-300">
-              {feature.icon}
-            </div>
-            <div className="space-y-1.5">
-              <h4 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-                {feature.title}
-              </h4>
-              <p className="text-xs text-zinc-400 dark:text-zinc-500 leading-relaxed font-medium">
-                {feature.desc}
-              </p>
-            </div>
-          </div>
-        ))}
-      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <section aria-labelledby="capabilities-heading" className="lg:col-span-7 space-y-4">
+          <h2 id="capabilities-heading" className="text-xl font-bold text-ink-primary">
+            Core Capabilities
+          </h2>
+          <ul className="divide-y divide-line-subtle border-y border-line-subtle">
+            {capabilities.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.title} className="py-4 flex items-start gap-3.5">
+                  <div className="w-9 h-9 rounded-[8px] bg-accent-soft text-accent flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <Icon className="w-4 h-4" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-ink-primary">{item.title}</h3>
+                    <p className="text-sm text-ink-secondary leading-relaxed">{item.desc}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-      {/* Technical details block */}
-      <div className="p-6 sm:p-8 rounded-[2rem] border border-zinc-100 dark:border-zinc-900 bg-white/40 dark:bg-black/30 backdrop-blur-md font-medium text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 space-y-4">
-        <h4 className="font-extrabold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
-          ⚙️ Technical Architecture
-        </h4>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2">
-          <div>
-            <div className="font-bold text-zinc-800 dark:text-zinc-200">Frontend Stack</div>
-            <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">
-              React v19 + Vite + TypeScript. Build optimized client-side SPA.
+        <aside
+          aria-labelledby="tech-heading"
+          className="lg:col-span-5 bg-surface/95 border border-line-subtle rounded-[14px] p-6 shadow-[var(--shadow-sm)] space-y-4"
+        >
+          <h2 id="tech-heading" className="text-lg font-bold text-ink-primary pb-3 border-b border-line-subtle">
+            Technical Stack
+          </h2>
+          <dl className="divide-y divide-line-subtle text-sm">
+            <div className="py-3 space-y-1">
+              <dt className="font-semibold text-ink-muted text-xs">Frontend &amp; Styling</dt>
+              <dd className="font-bold text-ink-primary">React 19, Vite, JavaScript, Tailwind CSS v3</dd>
             </div>
-          </div>
-          <div>
-            <div className="font-bold text-zinc-800 dark:text-zinc-200">Storage & Auth</div>
-            <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">
-              Supabase backend service. PostgreSQL database and Google OAuth / Anonymous auth.
+            <div className="py-3 space-y-1">
+              <dt className="font-semibold text-ink-muted text-xs">Database &amp; Auth</dt>
+              <dd className="font-bold text-ink-primary">Supabase PostgreSQL, Google OAuth, Anonymous Auth</dd>
             </div>
-          </div>
-          <div>
-            <div className="font-bold text-zinc-800 dark:text-zinc-200">Styling & UI</div>
-            <div className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">
-              Tailwind CSS v3 + Framer Motion. Smooth GPU accelerated keyframe animations.
+            <div className="py-3 space-y-1">
+              <dt className="font-semibold text-ink-muted text-xs">Table Architecture</dt>
+              <dd className="font-bold text-ink-primary">
+                Adaptive responsive data table with inline editing, bulk selection, sticky headers, and incremental scroll loading
+              </dd>
             </div>
-          </div>
-        </div>
+          </dl>
+        </aside>
       </div>
-    </motion.div>
+    </div>
   );
 };

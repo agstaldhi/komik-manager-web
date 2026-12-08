@@ -1,9 +1,7 @@
 import { useState, useEffect } from "react";
-import { useTheme } from "../context/ThemeContext";
-import { Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Plus, Trash2, X } from "lucide-react";
 
-export const AddEdit = ({ editingComic, onSave, onCancel, isModal = false }) => {
-  const { darkMode } = useTheme();
+export const AddEdit = ({ editingComic, onSave, onCancel }) => {
   const [formData, setFormData] = useState({
     mainTitle: "",
     altTitles: [],
@@ -12,13 +10,15 @@ export const AddEdit = ({ editingComic, onSave, onCancel, isModal = false }) => 
     isNSFW: false,
     thumbnail: "",
   });
+  const [previewError, setPreviewError] = useState(false);
 
   useEffect(() => {
+    setPreviewError(false);
     if (editingComic) {
       setFormData({
         mainTitle: editingComic.title || "",
         altTitles: editingComic.alternativeTitles || [],
-        episode: editingComic.episode || "",
+        episode: editingComic.episode ?? "",
         link: editingComic.link || "",
         isNSFW: editingComic.isNSFW || false,
         thumbnail: editingComic.thumbnail || "",
@@ -45,220 +45,202 @@ export const AddEdit = ({ editingComic, onSave, onCancel, isModal = false }) => 
       title: formData.mainTitle.trim(),
       alternativeTitles: cleanAltTitles,
       episode: formData.episode,
-      link: formData.link,
+      link: formData.link.trim(),
       isNSFW: formData.isNSFW,
       thumbnail: formData.thumbnail.trim(),
     });
   };
 
   return (
-    <div className={`w-full p-6 sm:p-8 ${darkMode ? "text-zinc-50" : "text-zinc-900"}`}>
-      {/* Title & Close Header */}
-      <div className="flex items-center justify-between pb-4 mb-6 border-b border-zinc-100 dark:border-zinc-900">
-        <h2 className="text-2xl font-black tracking-tight">
-          {editingComic ? "✏️ Edit Comic" : "➕ Add Comic"}
+    <div className="w-full p-5 sm:p-7 text-ink-primary">
+      <div className="flex items-center justify-between pb-4 mb-6 border-b border-line-subtle">
+        <h2 id="add-edit-modal-title" className="text-xl sm:text-2xl font-extrabold tracking-tight">
+          {editingComic ? "Edit Comic" : "Add Comic"}
         </h2>
         <button
           type="button"
           onClick={onCancel}
-          className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-all outline-none"
+          aria-label="Close dialog"
+          className="touch-target rounded-[10px] border border-line-subtle bg-subtle hover:bg-canvas text-ink-secondary hover:text-ink-primary transition-colors duration-150"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-          
-          {/* Judul Komik (8 Cols) */}
-          <div className="md:col-span-8 flex flex-col justify-between">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+          <div className="md:col-span-8 space-y-4">
             <div>
-              <label className="block mb-2 text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                Comic Title
+              <label htmlFor="comic-main-title" className="block mb-1.5 text-sm font-semibold text-ink-secondary">
+                Main Title
               </label>
               <input
+                id="comic-main-title"
                 type="text"
                 value={formData.mainTitle}
-                onChange={(e) =>
-                  setFormData({ ...formData, mainTitle: e.target.value })
-                }
-                className="w-full px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all"
+                onChange={(e) => setFormData({ ...formData, mainTitle: e.target.value })}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border border-line-strong bg-canvas text-ink-primary placeholder:text-ink-muted focus:border-accent transition-colors duration-150"
                 placeholder="e.g. Solo Leveling"
                 required
               />
             </div>
-            
-            {/* Alt Titles List */}
-            <div className="mt-4 space-y-2">
-              <label className="block text-xs font-bold text-zinc-400 uppercase tracking-wider">
-                Alternative Titles
-              </label>
-              
+
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-ink-muted">
+                Alternative Titles (Optional)
+              </span>
+
               {formData.altTitles.map((altTitle, index) => (
                 <div key={index} className="flex items-center gap-2">
+                  <label htmlFor={`alt-title-${index}`} className="sr-only">
+                    Alternative title #{index + 1}
+                  </label>
                   <input
+                    id={`alt-title-${index}`}
                     type="text"
                     value={altTitle}
                     onChange={(e) => {
-                      const newAltTitles = [...formData.altTitles];
-                      newAltTitles[index] = e.target.value;
-                      setFormData({ ...formData, altTitles: newAltTitles });
+                      const next = [...formData.altTitles];
+                      next[index] = e.target.value;
+                      setFormData({ ...formData, altTitles: next });
                     }}
-                    className="flex-1 px-4 py-2 text-sm rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all"
-                    placeholder={`Alternative Title #${index + 1}`}
+                    className="flex-1 min-h-[44px] px-3.5 py-2 text-sm rounded-[10px] border border-line-strong bg-canvas text-ink-primary placeholder:text-ink-muted focus:border-accent transition-colors duration-150"
+                    placeholder={`Alternative title #${index + 1}`}
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      const newAltTitles = formData.altTitles.filter((_, i) => i !== index);
-                      setFormData({ ...formData, altTitles: newAltTitles });
+                      const next = formData.altTitles.filter((_, i) => i !== index);
+                      setFormData({ ...formData, altTitles: next });
                     }}
-                    className="p-2.5 rounded-xl border border-red-500/20 text-red-500 hover:bg-red-500 hover:text-white transition-all outline-none"
-                    title="Remove title"
+                    aria-label={`Remove alternative title #${index + 1}`}
+                    className="touch-target rounded-[10px] border border-danger/40 text-danger hover:bg-danger hover:text-danger-ink transition-colors duration-150"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               ))}
-              
+
               <button
                 type="button"
-                onClick={() => {
-                  setFormData({ ...formData, altTitles: [...formData.altTitles, ""] });
-                }}
-                className="px-3 py-1.5 flex items-center gap-1.5 text-xs font-bold rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 transition-all outline-none"
+                onClick={() =>
+                  setFormData({ ...formData, altTitles: [...formData.altTitles, ""] })
+                }
+                className="min-h-[44px] px-3.5 py-2 inline-flex items-center gap-1.5 text-xs font-bold rounded-[10px] border border-line-subtle bg-subtle hover:bg-canvas text-ink-primary transition-colors duration-150"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4 text-accent" aria-hidden="true" />
                 <span>Add Alternative Title</span>
               </button>
             </div>
           </div>
 
-          {/* Episode (4 Cols) */}
           <div className="md:col-span-4">
-            <label className="block mb-2 text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <label htmlFor="comic-episode" className="block mb-1.5 text-sm font-semibold text-ink-secondary">
               Last Read Episode
             </label>
             <input
+              id="comic-episode"
               type="number"
+              min="0"
               value={formData.episode}
-              onChange={(e) =>
-                setFormData({ ...formData, episode: e.target.value })
-              }
-              className="w-full px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all"
+              onChange={(e) => setFormData({ ...formData, episode: e.target.value })}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border border-line-strong bg-canvas text-ink-primary placeholder:text-ink-muted focus:border-accent tabular-nums transition-colors duration-150"
               placeholder="e.g. 120"
               required
             />
           </div>
 
-          {/* Link URL (Full Width) */}
           <div className="md:col-span-12">
-            <label className="block mb-2 text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-              Comic URL Link
+            <label htmlFor="comic-link" className="block mb-1.5 text-sm font-semibold text-ink-secondary">
+              Reading Link (URL)
             </label>
             <input
+              id="comic-link"
               type="url"
               value={formData.link}
-              onChange={(e) =>
-                setFormData({ ...formData, link: e.target.value })
-              }
-              className="w-full px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all"
+              onChange={(e) => setFormData({ ...formData, link: e.target.value })}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border border-line-strong bg-canvas text-ink-primary placeholder:text-ink-muted focus:border-accent transition-colors duration-150"
               placeholder="https://..."
               required
             />
           </div>
 
-          {/* Link Thumbnail (8 Cols) */}
-          <div className="md:col-span-8 flex flex-col justify-between">
-            <div>
-              <label className="block mb-2 text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                Cover Image URL (Thumbnail)
-              </label>
-              <input
-                type="url"
-                value={formData.thumbnail}
-                onChange={(e) =>
-                  setFormData({ ...formData, thumbnail: e.target.value })
-                }
-                className="w-full px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all"
-                placeholder="https://..."
-              />
-              <span className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 mt-2 block">
-                Leave empty to use a default cover book placeholder.
-              </span>
-            </div>
+          <div className="md:col-span-8">
+            <label htmlFor="comic-thumbnail" className="block mb-1.5 text-sm font-semibold text-ink-secondary">
+              Cover Image URL (Optional)
+            </label>
+            <input
+              id="comic-thumbnail"
+              type="url"
+              value={formData.thumbnail}
+              onChange={(e) => {
+                setPreviewError(false);
+                setFormData({ ...formData, thumbnail: e.target.value });
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border border-line-strong bg-canvas text-ink-primary placeholder:text-ink-muted focus:border-accent transition-colors duration-150"
+              placeholder="https://..."
+            />
+            <p className="text-xs text-ink-muted mt-1.5">
+              Leave blank to show the default book placeholder.
+            </p>
           </div>
 
-          {/* Preview Thumbnail (4 Cols) */}
-          <div className="md:col-span-4 flex flex-col justify-end">
-            <label className="block mb-2 text-sm font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+          <div className="md:col-span-4">
+            <span className="block mb-1.5 text-sm font-semibold text-ink-secondary">
               Cover Preview
-            </label>
-            <div
-              className={`h-[140px] w-[100px] rounded-2xl border border-dashed flex items-center justify-center overflow-hidden transition-all duration-300 ${
-                formData.thumbnail
-                  ? "border-emerald-500/50 shadow-md shadow-emerald-500/5 bg-zinc-50 dark:bg-zinc-900"
-                  : "border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40 text-zinc-400"
-              }`}
-            >
-              {formData.thumbnail ? (
+            </span>
+            <div className="h-[136px] w-[96px] rounded-[10px] border border-line-subtle bg-subtle flex items-center justify-center overflow-hidden">
+              {formData.thumbnail && !previewError ? (
                 <img
                   src={formData.thumbnail}
-                  alt="Cover Preview"
+                  alt="Comic cover preview"
+                  width={96}
+                  height={136}
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.target.onerror = null;
-                    e.target.src = "";
-                  }}
+                  onError={() => setPreviewError(true)}
                 />
               ) : (
-                <div className="text-center p-2 flex flex-col items-center justify-center">
-                  <span className="text-2xl mb-1">📖</span>
-                  <span className="text-[9px] uppercase font-bold tracking-wider text-zinc-400">No Cover</span>
+                <div className="text-center p-2 flex flex-col items-center justify-center text-ink-muted">
+                  <BookOpen className="w-6 h-6 mb-1" aria-hidden="true" />
+                  <span className="text-[11px] font-medium">No cover</span>
                 </div>
               )}
             </div>
           </div>
-          
         </div>
 
-        {/* NSFW (18+) Checkbox Block */}
-        <div className="p-4 rounded-2xl border border-red-500/20 bg-red-500/5 dark:bg-red-500/10 backdrop-blur-sm">
-          <label className="flex items-center gap-3 cursor-pointer select-none">
+        <div className="p-4 rounded-[12px] border border-danger/30 bg-danger-soft">
+          <label htmlFor="comic-nsfw" className="flex items-start gap-3 cursor-pointer select-none">
             <input
+              id="comic-nsfw"
               type="checkbox"
               checked={formData.isNSFW}
-              onChange={(e) =>
-                setFormData({ ...formData, isNSFW: e.target.checked })
-              }
-              className="w-5 h-5 rounded border border-red-500 text-red-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
+              onChange={(e) => setFormData({ ...formData, isNSFW: e.target.checked })}
+              className="mt-0.5 w-5 h-5 rounded accent-[var(--danger)]"
             />
             <div>
-              <div className="font-extrabold text-sm text-red-500 dark:text-red-400">
-                🔞 NSFW Content (18+)
-              </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Mark this comic as containing mature content. It will be hidden from guest users.
+              <div className="font-bold text-sm text-danger">Mark as 18+ Content</div>
+              <div className="text-xs text-ink-secondary mt-0.5">
+                Tagged titles are visible only to the authenticated admin account.
               </div>
             </div>
           </label>
         </div>
 
-        {/* Form Submission Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 pt-6 border-t border-zinc-100 dark:border-zinc-900">
-          <button
-            type="submit"
-            className="w-full sm:flex-1 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 dark:hover:bg-emerald-400 text-white dark:text-black font-extrabold text-base transition-all select-none outline-none hover:shadow-lg hover:shadow-emerald-500/15 active:scale-[0.98]"
-          >
-            {editingComic ? "Simpan Perubahan" : "Tambah Komik"}
-          </button>
-          
+        <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-5 border-t border-line-subtle">
           <button
             type="button"
             onClick={onCancel}
-            className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 font-bold text-zinc-600 dark:text-zinc-300 transition-all select-none outline-none active:scale-[0.98]"
+            className="min-h-[44px] px-5 py-2.5 rounded-[10px] border border-line-subtle bg-subtle hover:bg-canvas text-sm font-semibold text-ink-primary transition-colors duration-150"
           >
             Cancel
+          </button>
+          <button
+            type="submit"
+            className="min-h-[44px] px-6 py-2.5 rounded-[10px] bg-accent hover:bg-accent-hover text-accent-ink text-sm font-bold transition-colors duration-150 active:scale-[0.98]"
+          >
+            {editingComic ? "Save Changes" : "Add Comic"}
           </button>
         </div>
       </form>

@@ -1,0 +1,107 @@
+/* Hallmark · custom · app: comic-gio · tokens + floor */
+:root {
+  /* Surfaces (Light - Arsip Kertas) */
+  --bg-canvas: #f4f5f2;
+  --bg-surface: #fcfcfa;
+  --bg-subtle: #e9ece6;
+  --bg-elevated: #ffffff;
+  --bg-hover: #edf0ea;
+
+  /* Ink & Text (WCAG AA >= 4.5:1) */
+  --text-primary: #14171a;
+  --text-secondary: #434952;
+  --text-muted: #575f6a;
+
+  /* Borders */
+  --border-subtle: #d7dcd3;
+  --border-strong: #b6beb2;
+
+  /* Accent (Viridian Seal) */
+  --accent: #0b7a5c;
+  --accent-hover: #086149;
+  --accent-ink: #f8faf9;
+  --accent-soft: rgba(11, 122, 92, 0.1);
+  --accent-ring: rgba(11, 122, 92, 0.35);
+
+  /* Semantic Status */
+  --danger: #bf2636;
+  --danger-hover: #9e1e2b;
+  --danger-soft: rgba(191, 38, 54, 0.1);
+  --danger-ink: #ffffff;
+
+  --warning: #9a4f06;
+  --warning-soft: rgba(154, 79, 6, 0.12);
+
+  --success: #0b7a5c;
+  --success-soft: rgba(11, 122, 92, 0.12);
+
+  /* Typography */
+  --font-display: "Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Radius Scale */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+
+  /* Shadows (offset + soft blur, tinted to ink) */
+  --shadow-sm: 0 1px 2px rgba(20, 23, 26, 0.05), 0 4px 12px rgba(20, 23, 26, 0.04);
+  --shadow-md: 0 4px 10px rgba(20, 23, 26, 0.06), 0 14px 30px rgba(20, 23, 26, 0.07);
+  --shadow-sticky-col: 4px 0 10px -3px rgba(20, 23, 26, 0.1);
+
+  /* Z-index scale */
+  --z-base: 1;
+  --z-sticky-col: 10;
+  --z-sticky-head: 20;
+  --z-header: 35;
+  --z-bulk-bar: 40;
+  --z-sheet: 50;
+  --z-modal: 70;
+  --z-toast: 90;
+
+  /* Layout metrics */
+  --header-height: 64px;
+}
+
+.dark {
+  /* Surfaces (Dark - Ruang Baca Malam) */
+  --bg-canvas: #0e1114;
+  --bg-surface: #15191e;
+  --bg-subtle: #1d2229;
+  --bg-elevated: #1c2128;
+  --bg-hover: #212730;
+
+  /* Ink & Text (WCAG AA >= 4.5:1) */
+  --text-primary: #eff2f5;
+  --text-secondary: #c0c7d1;
+  --text-muted: #98a2b0;
+
+  /* Borders */
+  --border-subtle: #262d36;
+  --border-strong: #37414e;
+
+  /* Accent (Luminous Viridian) */
+  --accent: #2ec496;
+  --accent-hover: #47d3a8;
+  --accent-ink: #071912;
+  --accent-soft: rgba(46, 196, 150, 0.14);
+  --accent-ring: rgba(46, 196, 150, 0.45);
+
+  /* Semantic Status */
+  --danger: #f26874;
+  --danger-hover: #ff7f8a;
+  --danger-soft: rgba(242, 104, 116, 0.14);
+  --danger-ink: #1a0608;
+
+  --warning: #f0ab48;
+  --warning-soft: rgba(240, 171, 72, 0.14);
+
+  --success: #2ec496;
+  --success-soft: rgba(46, 196, 150, 0.14);
+
+  /* Shadows */
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-sticky-col: 4px 0 12px -2px rgba(0, 0, 0, 0.45);
+}

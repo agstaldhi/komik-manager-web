@@ -1,344 +1,661 @@
-import { useState, useMemo, useEffect } from "react";
-import { ChevronLeft, ChevronRight, Plus, Search, ShieldAlert } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { useTheme } from "../context/ThemeContext";
-import { useAuth } from "../context/AuthContext";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  BookOpen,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ComicTable } from "../components/ComicTable";
-import { AddEdit } from "./AddEdit";
+
+const BATCH_SIZE = 25;
 
 export const List = ({
   comics,
   loading,
-  onSaveComic,
+  error,
+  onRetry,
+  onOpenAddComic,
+  onOpenEditComic,
+  onInlineUpdate,
   onDelete,
+  onRequestBulkDelete,
+  onBulkToggleNSFW,
   canEdit,
-  currentPage: propCurrentPage,
-  setCurrentPage: propSetCurrentPage,
   searchQuery: propSearchQuery,
   setSearchQuery: propSetSearchQuery,
   nsfwFilter: propNsfwFilter,
   setNsfwFilter: propSetNsfwFilter,
+  recentFilter: propRecentFilter,
+  setRecentFilter: propSetRecentFilter,
   sortConfig: propSortConfig,
   setSortConfig: propSetSortConfig,
 }) => {
-  const { darkMode } = useTheme();
-
-  // Local fallback states if props are not provided
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [localCurrentPage, setLocalCurrentPage] = useState(1);
   const [localNsfwFilter, setLocalNsfwFilter] = useState("all");
-  const [localSortConfig, setLocalSortConfig] = useState({ key: null, direction: 'asc' });
+  const [localRecentFilter, setLocalRecentFilter] = useState(false);
+  const [localSortConfig, setLocalSortConfig] = useState({ key: "title", direction: "asc" });
 
-  // Map to props or fallback to local state
   const searchQuery = propSearchQuery !== undefined ? propSearchQuery : localSearchQuery;
   const setSearchQuery = propSetSearchQuery !== undefined ? propSetSearchQuery : setLocalSearchQuery;
-  const currentPage = propCurrentPage !== undefined ? propCurrentPage : localCurrentPage;
-  const setCurrentPage = propSetCurrentPage !== undefined ? propSetCurrentPage : setLocalCurrentPage;
   const nsfwFilter = propNsfwFilter !== undefined ? propNsfwFilter : localNsfwFilter;
   const setNsfwFilter = propSetNsfwFilter !== undefined ? propSetNsfwFilter : setLocalNsfwFilter;
+  const recentFilter = propRecentFilter !== undefined ? propRecentFilter : localRecentFilter;
+  const setRecentFilter = propSetRecentFilter !== undefined ? propSetRecentFilter : setLocalRecentFilter;
   const sortConfig = propSortConfig !== undefined ? propSortConfig : localSortConfig;
   const setSortConfig = propSetSortConfig !== undefined ? propSetSortConfig : setLocalSortConfig;
 
-  const itemsPerPage = 20;
-  const [pageInput, setPageInput] = useState(currentPage.toString());
-  
-  // Modal state for Add/Edit Comic
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingComic, setEditingComic] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
 
-  // Keep input field value in sync with currentPage
-  useEffect(() => {
-    setPageInput(currentPage.toString());
-  }, [currentPage]);
+  const loadMoreRef = useRef(null);
 
-  // Auto scroll to top of window when page changes
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [currentPage]);
+    const validIds = new Set(comics.map((c) => c.id));
+    setSelectedIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [comics]);
+
+  useEffect(() => {
+    if (!isFilterSheetOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setIsFilterSheetOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isFilterSheetOpen]);
+
+  useEffect(() => {
+    setVisibleCount(BATCH_SIZE);
+  }, [searchQuery, nsfwFilter, recentFilter, sortConfig]);
 
   const handleSort = (key) => {
-    let direction = 'asc';
-    if (sortConfig.key === key && sortConfig.direction === 'asc') {
-      direction = 'desc';
+    let direction = "asc";
+    if (sortConfig.key === key && sortConfig.direction === "asc") {
+      direction = "desc";
     }
     setSortConfig({ key, direction });
-    setCurrentPage(1); // Reset page on sort
   };
 
-  const handleOpenAddModal = () => {
-    setEditingComic(null);
-    setIsModalOpen(true);
+  const handleResetFilters = () => {
+    setSearchQuery("");
+    setNsfwFilter("all");
+    setRecentFilter(false);
   };
 
-  const handleOpenEditModal = (comic) => {
-    setEditingComic(comic);
-    setIsModalOpen(true);
-  };
-
-  const handleSaveAndClose = async (formData) => {
-    await onSaveComic(editingComic, formData);
-    setIsModalOpen(false);
-    setEditingComic(null);
-  };
-
-  // Filter comics: search and local NSFW filter
   const filteredComics = useMemo(() => {
-    let filtered = comics.filter((comic) => {
-      const matchesSearch =
-        (comic.title || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (comic.alternativeTitles || []).some((alt) =>
-          alt.toLowerCase().includes(searchQuery.toLowerCase())
+    const q = searchQuery.trim().toLowerCase();
+    const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+    const filtered = comics.filter((comic) => {
+      if (q) {
+        const matchesTitle = (comic.title || "").toLowerCase().includes(q);
+        const matchesAlt = (comic.alternativeTitles || []).some((alt) =>
+          alt.toLowerCase().includes(q)
         );
-      if (!matchesSearch) return false;
-      
-      if (nsfwFilter === "safe" && comic.isNSFW) return false;
-      if (nsfwFilter === "nsfw" && !comic.isNSFW) return false;
-      
+        const matchesLink = (comic.link || "").toLowerCase().includes(q);
+        if (!matchesTitle && !matchesAlt && !matchesLink) return false;
+      }
+
+      if (canEdit) {
+        if (nsfwFilter === "safe" && comic.isNSFW) return false;
+        if (nsfwFilter === "nsfw" && !comic.isNSFW) return false;
+      }
+
+      if (recentFilter) {
+        const updated = comic.updatedAt ? new Date(comic.updatedAt).getTime() : 0;
+        if (updated < oneWeekAgo) return false;
+      }
+
       return true;
     });
 
     if (sortConfig.key) {
       filtered.sort((a, b) => {
-        if (sortConfig.key === 'title') {
-          return sortConfig.direction === 'asc' 
-            ? a.title.localeCompare(b.title)
-            : b.title.localeCompare(a.title);
-        } else if (sortConfig.key === 'episode') {
-          return sortConfig.direction === 'asc'
-            ? a.episode - b.episode
-            : b.episode - a.episode;
+        const dir = sortConfig.direction === "asc" ? 1 : -1;
+        if (sortConfig.key === "title") {
+          return (a.title || "").localeCompare(b.title || "") * dir;
+        }
+        if (sortConfig.key === "episode") {
+          return ((a.episode || 0) - (b.episode || 0)) * dir;
+        }
+        if (sortConfig.key === "status" && canEdit) {
+          return ((a.isNSFW ? 1 : 0) - (b.isNSFW ? 1 : 0)) * dir;
+        }
+        if (sortConfig.key === "updatedAt" || sortConfig.key === "status") {
+          const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+          const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+          return (tA - tB) * dir;
         }
         return 0;
       });
     }
 
     return filtered;
-  }, [comics, searchQuery, nsfwFilter, sortConfig]);
+  }, [comics, searchQuery, nsfwFilter, recentFilter, sortConfig, canEdit]);
 
-  const totalPages = Math.ceil(filteredComics.length / itemsPerPage) || 1;
-  
-  const paginatedComics = useMemo(() => {
-    return filteredComics.slice(
-      (currentPage - 1) * itemsPerPage,
-      currentPage * itemsPerPage
+  const visibleComics = useMemo(() => {
+    return filteredComics.slice(0, visibleCount);
+  }, [filteredComics, visibleCount]);
+
+  const hasMore = visibleCount < filteredComics.length;
+
+  useEffect(() => {
+    if (!hasMore || loading) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((prev) => Math.min(prev + BATCH_SIZE, filteredComics.length));
+        }
+      },
+      { rootMargin: "180px" }
     );
-  }, [filteredComics, currentPage]);
 
-  const pageVariants = {
-    initial: { opacity: 0, y: 15 },
-    animate: { opacity: 1, y: 0, transition: { duration: 0.4, ease: "easeOut" } },
-    exit: { opacity: 0, y: -15, transition: { duration: 0.3 } }
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loading, filteredComics.length]);
+
+  const handleToggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   };
 
+  const handleToggleSelectAll = (checked) => {
+    if (checked) {
+      setSelectedIds(visibleComics.map((c) => c.id));
+    } else {
+      setSelectedIds([]);
+    }
+  };
+
+  const activeFilterCount =
+    (canEdit && nsfwFilter !== "all" ? 1 : 0) + (recentFilter ? 1 : 0);
+
   return (
-    <motion.div
-      variants={pageVariants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="space-y-6"
-    >
-      {/* Guest Mode Warning Banner */}
+    <div className="space-y-5">
+      {/* Page Heading & Primary CTA */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-line-subtle">
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-ink-primary">
+            Comic Catalog
+          </h1>
+          <p className="text-sm text-ink-secondary mt-1">
+            {canEdit
+              ? "Double-click an episode number or status badge to update it inline."
+              : "Search the catalog and open reading links directly."}
+          </p>
+        </div>
+
+        {canEdit && (
+          <button
+            type="button"
+            onClick={onOpenAddComic}
+            className="min-h-[44px] px-5 py-2.5 rounded-[10px] bg-accent hover:bg-accent-hover text-accent-ink text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors duration-150 active:scale-[0.98] self-start sm:self-auto whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
+            <span>Add Comic</span>
+          </button>
+        )}
+      </div>
+
+      {/* Guest Mode Notice (Zero mention of 18+/NSFW) */}
       {!canEdit && (
-        <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <ShieldAlert className="w-5 h-5 text-amber-500 flex-shrink-0" />
-            <div>
-              <div className="font-bold text-sm text-amber-600 dark:text-amber-400">
-                Guest Mode — View Only
-              </div>
-              <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                You cannot add, edit, or delete comics. NSFW tagged comics are automatically hidden. Login with Google for full management.
-              </div>
-            </div>
+        <div className="p-3.5 rounded-[12px] border border-warning/35 bg-warning-soft flex items-start gap-3">
+          <ShieldAlert className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="text-xs sm:text-sm text-ink-primary">
+            <span className="font-bold text-warning">Guest Mode (View Only): </span>
+            <span>Adding, editing, and deleting comics are disabled in this session.</span>
           </div>
         </div>
       )}
 
-      {/* Toolbar: Search, Filters, and Add Button */}
-      <div className="p-5 rounded-[2rem] border border-zinc-100 dark:border-zinc-900 bg-white/40 dark:bg-black/30 backdrop-blur-md space-y-4">
-        <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-          {/* Add Comics Button */}
-          <div className="w-full sm:w-auto">
-            {canEdit && (
+      {/* Smart Toolbar (Sticky on mobile where thead is hidden; static on tablet/desktop) */}
+      <section
+        aria-label="Comic search and filters"
+        className="sticky top-16 sm:static z-[var(--z-sticky-head)] -mx-4 px-4 sm:mx-0 sm:px-4 py-3 bg-canvas/95 sm:bg-surface/95 backdrop-blur-md sm:backdrop-blur-none sm:border sm:border-line-subtle sm:rounded-[14px] sm:shadow-[var(--shadow-sm)] space-y-3"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <label htmlFor="comic-search-input" className="sr-only">
+              Search comics by title or alternative title
+            </label>
+            <Search
+              className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="comic-search-input"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search comic title or alternative title..."
+              className="w-full min-h-[44px] pl-10 pr-11 py-2 rounded-[10px] border border-line-strong bg-canvas text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent transition-colors duration-150"
+            />
+            {searchQuery && (
               <button
-                onClick={handleOpenAddModal}
-                className="w-full sm:w-auto px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 dark:hover:bg-emerald-400 text-white dark:text-black font-extrabold flex items-center justify-center gap-2 transition-all hover:shadow-lg hover:shadow-emerald-500/20 active:scale-[0.98] select-none outline-none"
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="touch-target absolute right-0 top-1/2 -translate-y-1/2 rounded-[10px] text-ink-muted hover:text-ink-primary"
               >
-                <Plus className="w-5 h-5" strokeWidth={2.5} />
-                <span>Add Comics</span>
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          {/* Filter Tabs */}
-          <div className="flex gap-1.5 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-950/60 border border-zinc-200/50 dark:border-zinc-900/60 w-full sm:w-auto overflow-x-auto">
-            {[
-              { id: 'all', label: 'Show All' },
-              { id: 'safe', label: 'Safe Only' },
-              { id: 'nsfw', label: 'NSFW (18+)' }
-            ].map((tab) => {
-              // Hide NSFW filter for guests since they can't view NSFW anyway
-              if (tab.id === 'nsfw' && !canEdit) return null;
-              
-              const isSelected = nsfwFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    setNsfwFilter(tab.id);
-                    setCurrentPage(1);
-                  }}
-                  className={`flex-1 sm:flex-initial px-4 py-1.5 rounded-lg text-xs font-bold transition-all select-none outline-none whitespace-nowrap ${
-                    isSelected
-                      ? tab.id === 'nsfw'
-                        ? "bg-red-500 text-white shadow-md shadow-red-500/20"
-                        : "bg-emerald-500 dark:bg-emerald-500 text-white dark:text-black shadow-md shadow-emerald-500/20"
-                      : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Search Input */}
-        <div className="relative">
-          <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-zinc-400">
-            <Search className="w-5 h-5" />
-          </span>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder="Search comics by title..."
-            className="w-full pl-12 pr-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 focus:bg-white dark:focus:bg-zinc-950 outline-none transition-all"
-          />
-        </div>
-
-        {searchQuery && (
-          <div className="text-xs font-bold text-zinc-500 dark:text-zinc-400 pl-1">
-            Found {filteredComics.length} of {comics.length} comics matching search
-          </div>
-        )}
-      </div>
-
-      {/* Comics Table Container */}
-      <div className="p-4 rounded-[2rem] border border-zinc-100 dark:border-zinc-900 bg-white/40 dark:bg-black/30 backdrop-blur-md">
-        {filteredComics.length > 0 || loading ? (
-          <>
-            <ComicTable
-              comics={paginatedComics}
-              loading={loading}
-              onEdit={handleOpenEditModal}
-              onDelete={onDelete}
-              canEdit={canEdit}
-              sortConfig={sortConfig}
-              onSort={handleSort}
-            />
-
-            {/* Pagination Controls */}
-            {!loading && totalPages > 1 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between mt-6 pt-4 border-t border-zinc-100 dark:border-zinc-950 gap-4">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                  Page {currentPage} of {totalPages}
-                </span>
-
-                <div className="flex items-center gap-3">
-                  {/* Prev Button */}
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
-                    className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-600 dark:text-zinc-300 transition-all flex items-center gap-1 text-xs font-bold"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Prev</span>
-                  </button>
-
-                  {/* Page Jumper Input */}
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-500 dark:text-zinc-400">
-                    <span>Go to:</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max={totalPages}
-                      value={pageInput}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPageInput(val);
-                        const num = parseInt(val, 10);
-                        if (num >= 1 && num <= totalPages) {
-                          setCurrentPage(num);
-                        }
-                      }}
-                      className="w-12 px-2 py-1.5 text-center font-extrabold rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-black text-zinc-800 dark:text-zinc-200 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                  </div>
-
-                  {/* Next Button */}
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages}
-                    className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/50 dark:bg-black/40 hover:bg-zinc-100 dark:hover:bg-zinc-900/60 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-600 dark:text-zinc-300 transition-all flex items-center gap-1 text-xs font-bold"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+          <button
+            type="button"
+            onClick={() => setIsFilterSheetOpen(true)}
+            aria-label="Open comic filters"
+            className={`sm:hidden touch-target px-3.5 rounded-[10px] border text-xs font-bold gap-1.5 transition-colors duration-150 ${
+              activeFilterCount > 0
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-line-strong bg-surface text-ink-primary"
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-ink text-[10px] tabular-nums">
+                {activeFilterCount}
+              </span>
             )}
-          </>
-        ) : (
-          <div className="text-center py-16">
-            <span className="text-5xl block mb-4">📖</span>
-            <p className="text-base font-bold text-zinc-500 dark:text-zinc-400">
-              {searchQuery
-                ? `No comics match search term "${searchQuery}"`
-                : "No comics inside the database."}
+          </button>
+        </div>
+
+        {/* Desktop & Tablet Filter Chips + Match Counter */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="hidden sm:flex flex-wrap items-center gap-2">
+            {canEdit &&
+              [
+                { id: "all", label: "All Status" },
+                { id: "safe", label: "Safe" },
+                { id: "nsfw", label: "18+" },
+              ].map((chip) => {
+                const isSelected = nsfwFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => setNsfwFilter(chip.id)}
+                    aria-pressed={isSelected}
+                    className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors duration-150 ${
+                      isSelected
+                        ? chip.id === "nsfw"
+                          ? "border-danger bg-danger-soft text-danger"
+                          : "border-accent bg-accent-soft text-accent"
+                        : "border-line-subtle bg-subtle text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+
+            {!canEdit && (
+              <button
+                type="button"
+                onClick={() => setRecentFilter(false)}
+                aria-pressed={!recentFilter}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors duration-150 ${
+                  !recentFilter
+                    ? "border-accent bg-accent-soft text-accent"
+                    : "border-line-subtle bg-subtle text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                All Comics
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setRecentFilter((prev) => !prev)}
+              aria-pressed={recentFilter}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors duration-150 ${
+                recentFilter
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-line-subtle bg-subtle text-ink-secondary hover:text-ink-primary"
+              }`}
+            >
+              Updated (7 days)
+            </button>
+
+            {(activeFilterCount > 0 || searchQuery) && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold text-ink-muted hover:text-ink-primary inline-flex items-center gap-1 transition-colors duration-150"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            )}
+          </div>
+
+          <div className="text-xs font-semibold text-ink-muted tabular-nums ml-auto">
+            {searchQuery || activeFilterCount > 0
+              ? `${filteredComics.length} matching of ${comics.length} comics`
+              : `${comics.length} comics recorded`}
+          </div>
+        </div>
+      </section>
+
+      {/* Table / Empty / Error Area */}
+      {error && comics.length === 0 ? (
+        <div className="bg-surface/95 border border-line-subtle rounded-[14px] p-10 text-center space-y-3">
+          <p className="text-sm font-semibold text-ink-secondary">
+            Unable to fetch comics from the server.
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-[44px] px-5 py-2.5 rounded-[10px] bg-accent hover:bg-accent-hover text-accent-ink text-sm font-bold inline-flex items-center gap-2 transition-colors duration-150"
+          >
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : filteredComics.length > 0 || loading ? (
+        <div className="space-y-4">
+          <ComicTable
+            comics={visibleComics}
+            loading={loading}
+            onEdit={onOpenEditComic}
+            onDelete={onDelete}
+            onInlineUpdate={onInlineUpdate}
+            canEdit={canEdit}
+            sortConfig={sortConfig}
+            onSort={handleSort}
+            selectedIds={selectedIds}
+            onToggleSelect={handleToggleSelect}
+            onToggleSelectAll={handleToggleSelectAll}
+          />
+
+          {!loading && filteredComics.length > 0 && (
+            <div className="pt-2 flex flex-col items-center gap-3">
+              <div ref={loadMoreRef} className="h-2 w-full" aria-hidden="true" />
+              <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 px-1">
+                <p className="text-xs font-semibold text-ink-muted tabular-nums">
+                  Showing 1–{visibleComics.length} of {filteredComics.length} comics
+                </p>
+
+                {hasMore && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleCount((prev) => Math.min(prev + BATCH_SIZE, filteredComics.length))
+                    }
+                    className="min-h-[44px] px-5 py-2 rounded-[10px] border border-line-strong bg-surface hover:bg-subtle text-xs font-bold text-ink-primary transition-colors duration-150"
+                  >
+                    Load {Math.min(BATCH_SIZE, filteredComics.length - visibleComics.length)} more
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="bg-surface/95 border border-dashed border-line-strong rounded-[14px] p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-[12px] bg-subtle text-ink-muted flex items-center justify-center mx-auto">
+            <BookOpen className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-ink-primary">
+              {searchQuery || activeFilterCount > 0
+                ? "No matching comics found"
+                : "No comics recorded yet"}
+            </h2>
+            <p className="text-sm text-ink-secondary max-w-md mx-auto">
+              {searchQuery || activeFilterCount > 0
+                ? "Try adjusting your search query or clearing active filters."
+                : "Add your first comic to begin tracking your reading progress."}
             </p>
           </div>
-        )}
-      </div>
 
-      {/* Glassmorphic Add/Edit Comic Modal Popup */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            {/* Dark blur backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            />
-
-            {/* Modal Box */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl relative z-10 p-1 pointer-events-auto"
-            >
-              <AddEdit
-                editingComic={editingComic}
-                onSave={handleSaveAndClose}
-                onCancel={() => {
-                  setIsModalOpen(false);
-                  setEditingComic(null);
-                }}
-                isModal={true}
-              />
-            </motion.div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {(searchQuery || activeFilterCount > 0) && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] border border-line-strong bg-subtle hover:bg-canvas text-sm font-bold text-ink-primary transition-colors duration-150"
+              >
+                Reset Search &amp; Filters
+              </button>
+            )}
+            {canEdit && !searchQuery && activeFilterCount === 0 && (
+              <button
+                type="button"
+                onClick={onOpenAddComic}
+                className="min-h-[44px] px-5 py-2.5 rounded-[10px] bg-accent hover:bg-accent-hover text-accent-ink text-sm font-bold inline-flex items-center gap-2 transition-colors duration-150"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Add First Comic</span>
+              </button>
+            )}
           </div>
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar & Mobile Filter Bottom Sheet (Portaled to document.body to sit above NavBar) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <AnimatePresence>
+              {canEdit && selectedIds.length > 0 && (
+                <motion.div
+                  role="region"
+                  aria-label="Bulk actions for selected comics"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 20 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="bulk-action-bar flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-[6px] bg-accent text-accent-ink text-xs font-extrabold tabular-nums">
+                      {selectedIds.length} selected
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await onBulkToggleNSFW(selectedIds, false);
+                        if (res?.success) setSelectedIds([]);
+                      }}
+                      className="min-h-[40px] px-3 py-1.5 rounded-[8px] bg-surface/15 hover:bg-surface/25 text-xs font-bold transition-colors duration-150"
+                    >
+                      Mark Safe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await onBulkToggleNSFW(selectedIds, true);
+                        if (res?.success) setSelectedIds([]);
+                      }}
+                      className="min-h-[40px] px-3 py-1.5 rounded-[8px] bg-surface/15 hover:bg-surface/25 text-xs font-bold transition-colors duration-150"
+                    >
+                      Mark 18+
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRequestBulkDelete(selectedIds)}
+                      className="min-h-[40px] px-3.5 py-1.5 rounded-[8px] bg-danger hover:bg-danger-hover text-danger-ink text-xs font-bold inline-flex items-center gap-1.5 transition-colors duration-150"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Delete</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      aria-label="Clear selection"
+                      className="touch-target rounded-[8px] hover:bg-surface/15 transition-colors duration-150"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {isFilterSheetOpen && (
+                <div className="fixed inset-0 z-[var(--z-sheet)] flex items-end sm:hidden">
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                    onClick={() => setIsFilterSheetOpen(false)}
+                    className="absolute inset-0 bg-black/55"
+                  />
+
+                  <motion.div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="filter-sheet-title"
+                    initial={{ y: "100%" }}
+                    animate={{ y: 0 }}
+                    exit={{ y: "100%" }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="relative w-full rounded-t-[18px] border-t border-line-subtle bg-surface p-5 pb-[calc(20px+env(safe-area-inset-bottom))] space-y-5 shadow-[var(--shadow-md)] z-10"
+                  >
+                    <div className="flex items-center justify-between pb-3 border-b border-line-subtle">
+                      <h2 id="filter-sheet-title" className="text-lg font-bold text-ink-primary">
+                        Filter &amp; Sort
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => setIsFilterSheetOpen(false)}
+                        aria-label="Close filter sheet"
+                        className="touch-target rounded-[10px] text-ink-muted hover:text-ink-primary"
+                      >
+                        <X className="w-5 h-5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {canEdit && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-semibold text-ink-muted">Content Status</span>
+                        <div className="grid grid-cols-3 gap-2">
+                          {[
+                            { id: "all", label: "All" },
+                            { id: "safe", label: "Safe" },
+                            { id: "nsfw", label: "18+" },
+                          ].map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setNsfwFilter(opt.id)}
+                              className={`min-h-[44px] rounded-[10px] border text-xs font-bold transition-colors duration-150 ${
+                                nsfwFilter === opt.id
+                                  ? "border-accent bg-accent-soft text-accent"
+                                  : "border-line-subtle bg-subtle text-ink-secondary"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <span className="block text-xs font-semibold text-ink-muted">Update Window</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRecentFilter(false)}
+                          className={`min-h-[44px] rounded-[10px] border text-xs font-bold transition-colors duration-150 ${
+                            !recentFilter
+                              ? "border-accent bg-accent-soft text-accent"
+                              : "border-line-subtle bg-subtle text-ink-secondary"
+                          }`}
+                        >
+                          All Time
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRecentFilter(true)}
+                          className={`min-h-[44px] rounded-[10px] border text-xs font-bold transition-colors duration-150 ${
+                            recentFilter
+                              ? "border-accent bg-accent-soft text-accent"
+                              : "border-line-subtle bg-subtle text-ink-secondary"
+                          }`}
+                        >
+                          Last 7 Days
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <span className="block text-xs font-semibold text-ink-muted">Sort Order</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { key: "title", direction: "asc", label: "Title A-Z" },
+                          { key: "episode", direction: "desc", label: "Highest Episode" },
+                          { key: "updatedAt", direction: "desc", label: "Recently Updated" },
+                          { key: "title", direction: "desc", label: "Title Z-A" },
+                        ].map((s) => {
+                          const active =
+                            sortConfig.key === s.key && sortConfig.direction === s.direction;
+                          return (
+                            <button
+                              key={s.label}
+                              type="button"
+                              onClick={() => setSortConfig({ key: s.key, direction: s.direction })}
+                              className={`min-h-[44px] px-3 rounded-[10px] border text-xs font-bold transition-colors duration-150 ${
+                                active
+                                  ? "border-accent bg-accent-soft text-accent"
+                                  : "border-line-subtle bg-subtle text-ink-secondary"
+                              }`}
+                            >
+                              {s.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleResetFilters();
+                          setIsFilterSheetOpen(false);
+                        }}
+                        className="min-h-[44px] px-4 rounded-[10px] border border-line-strong bg-subtle text-xs font-bold text-ink-primary"
+                      >
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsFilterSheetOpen(false)}
+                        className="flex-1 min-h-[44px] rounded-[10px] bg-accent text-accent-ink text-sm font-bold"
+                      >
+                        Apply ({filteredComics.length})
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
+          </>,
+          document.body
         )}
-      </AnimatePresence>
-    </motion.div>
+    </div>
   );
 };

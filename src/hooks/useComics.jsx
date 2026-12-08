@@ -4,179 +4,228 @@ import {
   addComic as addComicDB,
   updateComic as updateComicDB,
   deleteComic as deleteComicDB,
+  deleteComicsBulk as deleteComicsBulkDB,
   bulkUploadComics as bulkUploadDB,
 } from "../supabase/supabaseService";
 import { isDuplicateTitle, isDuplicateLink } from "../utils/titleUtils";
 
 export const useComics = (showNSFW = false) => {
-  const [allComics, setAllComics] = useState([]); // ⬅️ Store ALL comics
-  const [comics, setComics] = useState([]); // ⬅️ Filtered comics
+  const [allComics, setAllComics] = useState([]);
+  const [comics, setComics] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // ⬇️ Load ALL comics from Firestore (1x only)
   const loadComics = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await getAllComics(); // No showNSFW parameter
-      setAllComics(data); // Store all
-
-      // Filter based on showNSFW
+      const data = await getAllComics();
+      setAllComics(data);
       const filtered = showNSFW ? data : data.filter((c) => !c.isNSFW);
-
       setComics(filtered);
     } catch (err) {
-      setError("Gagal memuat data dari Supabase");
+      setError("Failed to load comic records from Supabase.");
       console.error(err);
     } finally {
       setLoading(false);
     }
   };
 
-  // ⬇️ Filter comics when showNSFW changes (client-side, instant)
   useEffect(() => {
     if (allComics.length > 0) {
       const filtered = showNSFW
         ? allComics
         : allComics.filter((c) => !c.isNSFW);
-
       setComics(filtered);
     }
   }, [showNSFW, allComics]);
 
-  // Add comic
   const addComic = async (comicData) => {
     setLoading(true);
     setError(null);
     try {
-      const isDuplicate = isDuplicateTitle(comicData, allComics);
-
-      if (isDuplicate) {
-        throw new Error("Judul komik sudah ada!");
+      if (isDuplicateTitle(comicData, allComics)) {
+        throw new Error("A comic with this title already exists.");
       }
 
-      const isDuplicateL = isDuplicateLink(comicData.link, allComics);
-
-      if (isDuplicateL) {
-        throw new Error("Link komik sudah terdaftar!");
+      if (isDuplicateLink(comicData.link, allComics)) {
+        throw new Error("A comic with this reading link already exists.");
       }
 
       const newComic = await addComicDB(comicData);
-
-      // Update both allComics and comics
       const updatedAll = [...allComics, newComic].sort((a, b) =>
-        a.title.localeCompare(b.title),
+        a.title.localeCompare(b.title)
       );
       setAllComics(updatedAll);
+      setComics(showNSFW ? updatedAll : updatedAll.filter((c) => !c.isNSFW));
 
-      const filtered = showNSFW
-        ? updatedAll
-        : updatedAll.filter((c) => !c.isNSFW);
-      setComics(filtered);
-
-      return { success: true, message: "Komik berhasil ditambahkan!" };
+      return { success: true, message: "Comic added to catalog." };
     } catch (err) {
-      setError(err.message || "Gagal menambahkan komik");
+      setError(err.message || "Failed to add comic.");
       return { success: false, message: err.message };
     } finally {
       setLoading(false);
     }
   };
 
-  // Update comic
   const updateComic = async (comicId, comicData) => {
     setLoading(true);
     setError(null);
     try {
-      const isDuplicate = isDuplicateTitle(comicData, allComics, comicId);
-
-      if (isDuplicate) {
-        throw new Error("Judul komik sudah ada!");
+      if (isDuplicateTitle(comicData, allComics, comicId)) {
+        throw new Error("A comic with this title already exists.");
       }
 
-      const isDuplicateL = isDuplicateLink(comicData.link, allComics, comicId);
-
-      if (isDuplicateL) {
-        throw new Error("Link komik sudah terdaftar!");
+      if (isDuplicateLink(comicData.link, allComics, comicId)) {
+        throw new Error("A comic with this reading link already exists.");
       }
 
       const updated = await updateComicDB(comicId, comicData);
-
-      // Update both allComics and comics
       const updatedAll = allComics
         .map((c) => (c.id === comicId ? updated : c))
         .sort((a, b) => a.title.localeCompare(b.title));
       setAllComics(updatedAll);
+      setComics(showNSFW ? updatedAll : updatedAll.filter((c) => !c.isNSFW));
 
-      const filtered = showNSFW
-        ? updatedAll
-        : updatedAll.filter((c) => !c.isNSFW);
-      setComics(filtered);
-
-      return { success: true, message: "Komik berhasil diperbarui!" };
+      return { success: true, message: "Comic updated." };
     } catch (err) {
-      setError(err.message || "Gagal memperbarui komik");
+      setError(err.message || "Failed to update comic.");
       return { success: false, message: err.message };
     } finally {
       setLoading(false);
     }
   };
 
-  // Delete comic
+  const inlineUpdateComic = async (comicId, partialData) => {
+    const existing = allComics.find((c) => c.id === comicId);
+    if (!existing) {
+      return { success: false, message: "Comic record not found." };
+    }
+
+    const merged = {
+      title: partialData.title ?? existing.title,
+      alternativeTitles: partialData.alternativeTitles ?? existing.alternativeTitles ?? [],
+      episode:
+        partialData.episode !== undefined
+          ? parseInt(partialData.episode, 10)
+          : existing.episode,
+      link: partialData.link ?? existing.link,
+      isNSFW: partialData.isNSFW !== undefined ? partialData.isNSFW : existing.isNSFW,
+      thumbnail: partialData.thumbnail ?? existing.thumbnail ?? "",
+    };
+
+    try {
+      const updated = await updateComicDB(comicId, merged);
+      const updatedAll = allComics
+        .map((c) => (c.id === comicId ? updated : c))
+        .sort((a, b) => a.title.localeCompare(b.title));
+      setAllComics(updatedAll);
+      setComics(showNSFW ? updatedAll : updatedAll.filter((c) => !c.isNSFW));
+      return { success: true, comic: updated, message: "Changes saved." };
+    } catch (err) {
+      console.error("inlineUpdateComic error:", err);
+      return { success: false, message: err.message || "Failed to save changes." };
+    }
+  };
+
   const deleteComic = async (comicId) => {
     setLoading(true);
     setError(null);
     try {
       await deleteComicDB(comicId);
-
-      // Update both
       const updatedAll = allComics.filter((c) => c.id !== comicId);
       setAllComics(updatedAll);
       setComics(updatedAll.filter((c) => showNSFW || !c.isNSFW));
-
-      return { success: true, message: "Komik berhasil dihapus!" };
+      return { success: true, message: "Comic deleted." };
     } catch (err) {
-      setError(err.message || "Gagal menghapus komik");
+      setError(err.message || "Failed to delete comic.");
       return { success: false, message: err.message };
     } finally {
       setLoading(false);
     }
   };
 
-  // Bulk upload
+  const bulkDeleteComics = async (comicIds) => {
+    if (!comicIds || comicIds.length === 0) {
+      return { success: false, message: "No comics selected." };
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      await deleteComicsBulkDB(comicIds);
+      const idSet = new Set(comicIds);
+      const updatedAll = allComics.filter((c) => !idSet.has(c.id));
+      setAllComics(updatedAll);
+      setComics(updatedAll.filter((c) => showNSFW || !c.isNSFW));
+      return { success: true, message: `${comicIds.length} comics deleted.` };
+    } catch (err) {
+      setError(err.message || "Failed to delete selected comics.");
+      return { success: false, message: err.message || "Failed to delete selected comics." };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const bulkUpdateNSFW = async (comicIds, nextIsNSFW) => {
+    if (!comicIds || comicIds.length === 0) {
+      return { success: false, message: "No comics selected." };
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const idSet = new Set(comicIds);
+      const targets = allComics
+        .filter((c) => idSet.has(c.id))
+        .map((c) => ({ ...c, isNSFW: nextIsNSFW }));
+
+      await bulkUploadDB(targets);
+      await loadComics();
+      return {
+        success: true,
+        message: `${targets.length} comics marked as ${nextIsNSFW ? "18+" : "Safe"}.`,
+      };
+    } catch (err) {
+      setError(err.message || "Failed to update comic status.");
+      return { success: false, message: err.message || "Failed to update comic status." };
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const bulkUpload = async (comicsArray) => {
     setLoading(true);
     setError(null);
     try {
       await bulkUploadDB(comicsArray);
-      await loadComics(); // Reload all
+      await loadComics();
       return {
         success: true,
-        message: `${comicsArray.length} komik berhasil diimport!`,
+        message: `${comicsArray.length} comics imported.`,
       };
     } catch (err) {
-      setError(err.message || "Gagal upload komik");
+      setError(err.message || "Failed to import comics.");
       return { success: false, message: err.message };
     } finally {
       setLoading(false);
     }
   };
 
-  // ⬇️ Load ONCE on mount
   useEffect(() => {
     loadComics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Only on mount
+  }, []);
 
   return {
-    comics, // Filtered comics
+    comics,
     loading,
     error,
     loadComics,
     addComic,
     updateComic,
+    inlineUpdateComic,
     deleteComic,
+    bulkDeleteComics,
+    bulkUpdateNSFW,
     bulkUpload,
   };
 };

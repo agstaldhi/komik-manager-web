@@ -40,4 +40,16 @@ firestore-debug.log
 # Local backup files
 comics_backup.json
 
-.agent
+# AI Agents & Design Audits
+.agent/
+.claude/
+.cursor/
+.codex/
+.hallmark/
+.impeccable/
+anti-slop/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+DESIGN.md
+PRODUCT.md

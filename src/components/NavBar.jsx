@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { m } from "framer-motion";
 import { cn } from "../lib/utils";
 
 export function NavBar({ items, activeTab, onTabChange, className }) {
@@ -29,7 +29,7 @@ export function NavBar({ items, activeTab, onTabChange, className }) {
               )}
             >
               {isActive && (
-                <motion.span
+                <m.span
                   layoutId="mobile-nav-pill"
                   transition={{ type: "spring", stiffness: 380, damping: 32 }}
                   aria-hidden="true"

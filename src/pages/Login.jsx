@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { m } from "framer-motion";
 import { AlertCircle, BookMarked, Eye, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { BrandMark } from "../components/BrandMark";
@@ -48,7 +48,7 @@ export const Login = () => {
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
         <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           {/* Editorial Intro & Access Comparison */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
@@ -86,10 +86,10 @@ export const Login = () => {
                 </p>
               </div>
             </div>
-          </motion.div>
+          </m.div>
 
           {/* Sign-In Surface */}
-          <motion.section
+          <m.section
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.38, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
@@ -164,7 +164,7 @@ export const Login = () => {
                 <span>Continue as Guest</span>
               </button>
             </div>
-          </motion.section>
+          </m.section>
         </div>
       </main>
     </div>

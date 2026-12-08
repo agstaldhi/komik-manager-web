@@ -1,23 +1,69 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 
 const ThemeContext = createContext();
 
-export const ThemeProvider = ({ children }) => {
-  const [darkMode, setDarkMode] = useState(() => {
+const readSavedDarkMode = () => {
+  try {
     const saved = localStorage.getItem("darkMode");
-    return saved ? JSON.parse(saved) : true;
-  });
+    return saved !== null ? Boolean(JSON.parse(saved)) : true;
+  } catch {
+    return true;
+  }
+};
 
-  useEffect(() => {
-    localStorage.setItem("darkMode", JSON.stringify(darkMode));
+export const ThemeProvider = ({ children }) => {
+  const [darkMode, setDarkMode] = useState(readSavedDarkMode);
+  const rafRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark", darkMode);
+    root.classList.toggle("light-mode", !darkMode);
+
+    try {
+      localStorage.setItem("darkMode", JSON.stringify(darkMode));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
   }, [darkMode]);
 
-  const toggleTheme = () => setDarkMode(!darkMode);
+  useLayoutEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const root = document.documentElement;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+
+    // Suppress CSS color transitions for one paint frame so all tokens swap atomically
+    root.classList.add("theme-switching");
+    setDarkMode((prev) => !prev);
+
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = requestAnimationFrame(() => {
+        root.classList.remove("theme-switching");
+        rafRef.current = null;
+      });
+    });
+  }, []);
+
+  const value = useMemo(
+    () => ({ darkMode, toggleTheme }),
+    [darkMode, toggleTheme]
+  );
 
   return (
-    <ThemeContext.Provider value={{ darkMode, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
+    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
   );
 };
 

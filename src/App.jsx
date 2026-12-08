@@ -1,5 +1,13 @@
-import { useState, useEffect, useRef } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
+import { AnimatePresence, LazyMotion, domMax, m } from "framer-motion";
 import {
   AlertTriangle,
   BookOpen,
@@ -11,7 +19,7 @@ import {
   Settings as SettingsIcon,
   User,
 } from "lucide-react";
-import { ThemeProvider, useTheme } from "./context/ThemeContext";
+import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { useComics } from "./hooks/useComics";
 import { Toast } from "./components/Toast";
@@ -22,20 +30,47 @@ import { NavBar } from "./components/NavBar";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { AmbientCanvas } from "./components/AmbientCanvas";
 import { Home } from "./pages/Home";
-import { List } from "./pages/List";
-import { Login } from "./pages/Login";
-import { Settings } from "./pages/Settings";
-import { About } from "./pages/About";
-import { AddEdit } from "./pages/AddEdit";
+
+const Login = lazy(() =>
+  import("./pages/Login").then((mod) => ({ default: mod.Login }))
+);
+const List = lazy(() =>
+  import("./pages/List").then((mod) => ({ default: mod.List }))
+);
+const Settings = lazy(() =>
+  import("./pages/Settings").then((mod) => ({ default: mod.Settings }))
+);
+const About = lazy(() =>
+  import("./pages/About").then((mod) => ({ default: mod.About }))
+);
+const AddEdit = lazy(() =>
+  import("./pages/AddEdit").then((mod) => ({ default: mod.AddEdit }))
+);
 
 const pageTransition = {
   initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } },
+  animate: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] },
+  },
   exit: { opacity: 0, y: -6, transition: { duration: 0.14 } },
 };
 
+const NAV_ITEMS = [
+  { name: "Home", shortName: "Home", url: "home", icon: HomeIcon },
+  { name: "List Comics", shortName: "Comics", url: "list", icon: BookOpen },
+  { name: "Settings", shortName: "Settings", url: "settings", icon: SettingsIcon },
+  { name: "About", shortName: "About", url: "about", icon: Info },
+];
+
+const RouteFallback = () => (
+  <div className="py-12 flex items-center justify-center">
+    <div className="w-6 h-6 rounded-full border-2 border-line-strong border-t-accent animate-spin" />
+  </div>
+);
+
 const AppContent = () => {
-  const { darkMode } = useTheme();
   const { user, isGuest, canEdit, showNSFW, signOut } = useAuth();
   const {
     comics,
@@ -49,7 +84,7 @@ const AppContent = () => {
     bulkDeleteComics,
     bulkUpdateNSFW,
     bulkUpload,
-  } = useComics(showNSFW);
+  } = useComics(showNSFW, Boolean(user));
 
   const [page, setPage] = useState("home");
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -66,20 +101,19 @@ const AppContent = () => {
   const [listSearch, setListSearch] = useState("");
   const [listNsfwFilter, setListNsfwFilter] = useState("all");
   const [listRecentFilter, setListRecentFilter] = useState(false);
-  const [listSortConfig, setListSortConfig] = useState({ key: "title", direction: "asc" });
+  const [listSortConfig, setListSortConfig] = useState({
+    key: "title",
+    direction: "asc",
+  });
 
   const profileMenuRef = useRef(null);
   const toastTimerRef = useRef(null);
 
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add("dark");
-      document.documentElement.classList.remove("light-mode");
-    } else {
-      document.documentElement.classList.remove("dark");
-      document.documentElement.classList.add("light-mode");
-    }
-  }, [darkMode]);
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!showProfileMenu) return;
@@ -87,7 +121,10 @@ const AppContent = () => {
       if (e.key === "Escape") setShowProfileMenu(false);
     };
     const handleClickOutside = (e) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(e.target)
+      ) {
         setShowProfileMenu(false);
       }
     };
@@ -111,82 +148,103 @@ const AppContent = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isAddEditOpen]);
 
-  const showNotification = (message, type = "success") => {
+  const showNotification = useCallback((message, type = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setNotification({ message, type });
     toastTimerRef.current = setTimeout(() => setNotification(null), 3200);
-  };
+  }, []);
 
-  const handlePageChange = (newPage) => {
+  const clearNotification = useCallback(() => setNotification(null), []);
+
+  const handlePageChange = useCallback((newPage) => {
     setPage(newPage);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
 
-  const openAddComicModal = () => {
+  const openAddComicModal = useCallback(() => {
     if (!canEdit) return;
     setEditingComic(null);
     setIsAddEditOpen(true);
-  };
+  }, [canEdit]);
 
-  const openEditComicModal = (comic) => {
-    if (!canEdit) return;
-    setEditingComic(comic);
-    setIsAddEditOpen(true);
-  };
+  const openEditComicModal = useCallback(
+    (comic) => {
+      if (!canEdit) return;
+      setEditingComic(comic);
+      setIsAddEditOpen(true);
+    },
+    [canEdit]
+  );
 
-  const handleSave = async (editingTarget, formData) => {
-    if (!canEdit) {
-      showNotification("Guest mode cannot add or edit comics.", "error");
-      return { success: false, message: "Guest mode disabled" };
-    }
+  const closeAddEditModal = useCallback(() => {
+    setIsAddEditOpen(false);
+    setEditingComic(null);
+  }, []);
 
-    if (!formData.title || formData.episode === "" || !formData.link) {
-      showNotification("Title, episode, and link are required.", "error");
-      return { success: false, message: "Required fields missing" };
-    }
+  const handleSave = useCallback(
+    async (editingTarget, formData) => {
+      if (!canEdit) {
+        showNotification("Guest mode cannot add or edit comics.", "error");
+        return { success: false, message: "Guest mode disabled" };
+      }
 
-    const payload = {
-      title: formData.title,
-      alternativeTitles: formData.alternativeTitles || [],
-      episode: parseInt(formData.episode, 10),
-      link: formData.link,
-      isNSFW: formData.isNSFW || false,
-      thumbnail: formData.thumbnail || "",
-    };
+      if (!formData.title || formData.episode === "" || !formData.link) {
+        showNotification("Title, episode, and link are required.", "error");
+        return { success: false, message: "Required fields missing" };
+      }
 
-    const result = editingTarget
-      ? await updateComic(editingTarget.id, payload)
-      : await addComic(payload);
+      const payload = {
+        title: formData.title,
+        alternativeTitles: formData.alternativeTitles || [],
+        episode: parseInt(formData.episode, 10),
+        link: formData.link,
+        isNSFW: formData.isNSFW || false,
+        thumbnail: formData.thumbnail || "",
+      };
 
-    if (result.success) {
-      showNotification(result.message, "success");
-      return { success: true };
-    }
-    showNotification(result.message || "Failed to save comic.", "error");
-    return { success: false, message: result.message };
-  };
+      const result = editingTarget
+        ? await updateComic(editingTarget.id, payload)
+        : await addComic(payload);
 
-  const handleModalSave = async (formData) => {
-    const res = await handleSave(editingComic, formData);
-    if (res?.success) {
-      setIsAddEditOpen(false);
-      setEditingComic(null);
-    }
-  };
+      if (result.success) {
+        showNotification(result.message, "success");
+        return { success: true };
+      }
+      showNotification(result.message || "Failed to save comic.", "error");
+      return { success: false, message: result.message };
+    },
+    [canEdit, addComic, updateComic, showNotification]
+  );
 
-  const handleInlineUpdate = async (comicId, partialData) => {
-    if (!canEdit) {
-      showNotification("Guest mode is view-only.", "error");
-      return { success: false };
-    }
-    const result = await inlineUpdateComic(comicId, partialData);
-    if (!result.success) {
-      showNotification(result.message || "Failed to update comic.", "error");
-    }
-    return result;
-  };
+  const handleModalSave = useCallback(
+    async (formData) => {
+      const res = await handleSave(editingComic, formData);
+      if (res?.success) {
+        setIsAddEditOpen(false);
+        setEditingComic(null);
+      }
+    },
+    [editingComic, handleSave]
+  );
 
-  const handleConfirmDelete = async () => {
+  const handleInlineUpdate = useCallback(
+    async (comicId, partialData) => {
+      if (!canEdit) {
+        showNotification("Guest mode is view-only.", "error");
+        return { success: false };
+      }
+      const result = await inlineUpdateComic(comicId, partialData);
+      if (!result.success) {
+        showNotification(result.message || "Failed to update comic.", "error");
+      }
+      return result;
+    },
+    [canEdit, inlineUpdateComic, showNotification]
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
     if (!canEdit) {
       showNotification("Guest mode cannot delete comics.", "error");
       return;
@@ -212,45 +270,63 @@ const AppContent = () => {
       }
       setDeleteTarget(null);
     }
-  };
+  }, [
+    canEdit,
+    bulkDeleteIds,
+    deleteTarget,
+    bulkDeleteComics,
+    deleteComic,
+    showNotification,
+  ]);
 
-  const handleBulkToggleNSFW = async (ids, nextIsNSFW) => {
-    if (!canEdit) return { success: false };
-    const result = await bulkUpdateNSFW(ids, nextIsNSFW);
-    if (result.success) {
-      showNotification(result.message, "success");
-    } else {
-      showNotification(result.message, "error");
-    }
-    return result;
-  };
+  const handleCancelDelete = useCallback(() => {
+    setDeleteTarget(null);
+    setBulkDeleteIds([]);
+  }, []);
 
-  const confirmLogout = async () => {
+  const handleBulkToggleNSFW = useCallback(
+    async (ids, nextIsNSFW) => {
+      if (!canEdit) return { success: false };
+      const result = await bulkUpdateNSFW(ids, nextIsNSFW);
+      if (result.success) {
+        showNotification(result.message, "success");
+      } else {
+        showNotification(result.message, "error");
+      }
+      return result;
+    },
+    [canEdit, bulkUpdateNSFW, showNotification]
+  );
+
+  const confirmLogout = useCallback(async () => {
     setShowLogoutModal(false);
     const result = await signOut();
     if (result.success) {
       showNotification("Signed out.", "success");
       setPage("home");
     }
-  };
+  }, [signOut, showNotification]);
+
+  const accountLabel = useMemo(() => {
+    if (!user) return "Guest";
+    return isGuest
+      ? "Guest"
+      : user.user_metadata?.full_name ||
+          user.displayName ||
+          user.email?.split("@")[0] ||
+          "Admin";
+  }, [user, isGuest]);
 
   if (!user) {
-    return <Login />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <Login />
+      </Suspense>
+    );
   }
 
-  const navItems = [
-    { name: "Home", shortName: "Home", url: "home", icon: HomeIcon },
-    { name: "List Comics", shortName: "Comics", url: "list", icon: BookOpen },
-    { name: "Settings", shortName: "Settings", url: "settings", icon: SettingsIcon },
-    { name: "About", shortName: "About", url: "about", icon: Info },
-  ];
-
-  const accountLabel = isGuest
-    ? "Guest"
-    : user.user_metadata?.full_name || user.displayName || user.email?.split("@")[0] || "Admin";
-
   return (
-    <div className="relative min-h-[100dvh] flex flex-col bg-canvas text-ink-primary transition-colors duration-200">
+    <div className="relative min-h-[100dvh] flex flex-col bg-canvas text-ink-primary">
       <AmbientCanvas />
 
       <a href="#main-content" className="skip-link">
@@ -260,7 +336,7 @@ const AppContent = () => {
       {/* Toast Notification */}
       <div className="fixed z-[var(--z-toast)] top-20 right-4 pointer-events-none">
         <div className="pointer-events-auto">
-          <Toast notification={notification} onClose={() => setNotification(null)} />
+          <Toast notification={notification} onClose={clearNotification} />
         </div>
       </div>
 
@@ -269,10 +345,7 @@ const AppContent = () => {
         comic={deleteTarget}
         bulkCount={bulkDeleteIds.length}
         onConfirm={handleConfirmDelete}
-        onCancel={() => {
-          setDeleteTarget(null);
-          setBulkDeleteIds([]);
-        }}
+        onCancel={handleCancelDelete}
       />
 
       <ModalLogout
@@ -285,19 +358,16 @@ const AppContent = () => {
       <AnimatePresence>
         {isAddEditOpen && (
           <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
-            <motion.div
+            <m.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              onClick={() => {
-                setIsAddEditOpen(false);
-                setEditingComic(null);
-              }}
+              onClick={closeAddEditModal}
               className="absolute inset-0 bg-black/55 backdrop-blur-sm"
             />
 
-            <motion.div
+            <m.div
               role="dialog"
               aria-modal="true"
               aria-labelledby="add-edit-modal-title"
@@ -307,15 +377,14 @@ const AppContent = () => {
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-[16px] border border-line-subtle bg-surface shadow-[var(--shadow-md)] z-10"
             >
-              <AddEdit
-                editingComic={editingComic}
-                onSave={handleModalSave}
-                onCancel={() => {
-                  setIsAddEditOpen(false);
-                  setEditingComic(null);
-                }}
-              />
-            </motion.div>
+              <Suspense fallback={<RouteFallback />}>
+                <AddEdit
+                  editingComic={editingComic}
+                  onSave={handleModalSave}
+                  onCancel={closeAddEditModal}
+                />
+              </Suspense>
+            </m.div>
           </div>
         )}
       </AnimatePresence>
@@ -335,8 +404,11 @@ const AppContent = () => {
           </button>
 
           {/* Desktop Navigation */}
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
-            {navItems.map((item) => {
+          <nav
+            aria-label="Main navigation"
+            className="hidden md:flex items-center gap-1"
+          >
+            {NAV_ITEMS.map((item) => {
               const isActive = page === item.url;
               return (
                 <button
@@ -351,7 +423,7 @@ const AppContent = () => {
                   }`}
                 >
                   {isActive && (
-                    <motion.span
+                    <m.span
                       layoutId="desktop-nav-pill"
                       transition={{ type: "spring", stiffness: 380, damping: 32 }}
                       aria-hidden="true"
@@ -377,8 +449,13 @@ const AppContent = () => {
                 aria-label="User account menu"
                 className="touch-target rounded-[10px] border border-line-subtle bg-subtle hover:bg-surface px-3 gap-2 text-xs sm:text-sm font-semibold text-ink-primary transition-colors duration-150"
               >
-                <User className="w-4 h-4 text-accent flex-shrink-0" aria-hidden="true" />
-                <span className="max-w-[84px] sm:max-w-[120px] truncate">{accountLabel}</span>
+                <User
+                  className="w-4 h-4 text-accent flex-shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="max-w-[84px] sm:max-w-[120px] truncate">
+                  {accountLabel}
+                </span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-ink-muted transition-transform duration-150 ${
                     showProfileMenu ? "rotate-180" : ""
@@ -389,7 +466,7 @@ const AppContent = () => {
 
               <AnimatePresence>
                 {showProfileMenu && (
-                  <motion.div
+                  <m.div
                     role="menu"
                     initial={{ opacity: 0, y: 6, scale: 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -398,7 +475,9 @@ const AppContent = () => {
                     className="absolute right-0 top-full mt-2 w-56 rounded-[12px] border border-line-subtle bg-elevated p-2 shadow-[var(--shadow-md)] z-50"
                   >
                     <div className="px-3 py-2 border-b border-line-subtle mb-1">
-                      <div className="text-xs font-semibold text-ink-muted">Session</div>
+                      <div className="text-xs font-semibold text-ink-muted">
+                        Session
+                      </div>
                       <div className="text-xs font-bold text-ink-primary truncate mt-0.5">
                         {isGuest ? "Guest (View Only)" : user.email || "Admin"}
                       </div>
@@ -415,7 +494,7 @@ const AppContent = () => {
                       <LogOut className="w-4 h-4" aria-hidden="true" />
                       <span>{isGuest ? "Exit Guest Mode" : "Sign Out"}</span>
                     </button>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </div>
@@ -434,9 +513,14 @@ const AppContent = () => {
             className="mb-6 p-4 rounded-[12px] border border-danger bg-danger-soft flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-danger flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertTriangle
+                className="w-5 h-5 text-danger flex-shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
               <div>
-                <div className="text-sm font-bold text-danger">Failed to load comics</div>
+                <div className="text-sm font-bold text-danger">
+                  Failed to load comics
+                </div>
                 <p className="text-xs text-ink-secondary mt-0.5">{error}</p>
               </div>
             </div>
@@ -451,69 +535,71 @@ const AppContent = () => {
           </div>
         )}
 
-        <AnimatePresence mode="wait">
-          {page === "home" && (
-            <motion.div key="home" {...pageTransition}>
-              <Home
-                comics={comics}
-                loading={loading}
-                error={error}
-                canEdit={canEdit}
-                onRetry={loadComics}
-                onIncrementEpisode={handleInlineUpdate}
-                onOpenAddComic={openAddComicModal}
-                onNavigate={handlePageChange}
-              />
-            </motion.div>
-          )}
+        <Suspense fallback={<RouteFallback />}>
+          <AnimatePresence mode="wait">
+            {page === "home" && (
+              <m.div key="home" {...pageTransition}>
+                <Home
+                  comics={comics}
+                  loading={loading}
+                  error={error}
+                  canEdit={canEdit}
+                  onRetry={loadComics}
+                  onIncrementEpisode={handleInlineUpdate}
+                  onOpenAddComic={openAddComicModal}
+                  onNavigate={handlePageChange}
+                />
+              </m.div>
+            )}
 
-          {page === "list" && (
-            <motion.div key="list" {...pageTransition}>
-              <List
-                comics={comics}
-                loading={loading}
-                error={error}
-                onRetry={loadComics}
-                onOpenAddComic={openAddComicModal}
-                onOpenEditComic={openEditComicModal}
-                onInlineUpdate={handleInlineUpdate}
-                onDelete={setDeleteTarget}
-                onRequestBulkDelete={(ids) => setBulkDeleteIds(ids)}
-                onBulkToggleNSFW={handleBulkToggleNSFW}
-                canEdit={canEdit}
-                searchQuery={listSearch}
-                setSearchQuery={setListSearch}
-                nsfwFilter={listNsfwFilter}
-                setNsfwFilter={setListNsfwFilter}
-                recentFilter={listRecentFilter}
-                setRecentFilter={setListRecentFilter}
-                sortConfig={listSortConfig}
-                setSortConfig={setListSortConfig}
-              />
-            </motion.div>
-          )}
+            {page === "list" && (
+              <m.div key="list" {...pageTransition}>
+                <List
+                  comics={comics}
+                  loading={loading}
+                  error={error}
+                  onRetry={loadComics}
+                  onOpenAddComic={openAddComicModal}
+                  onOpenEditComic={openEditComicModal}
+                  onInlineUpdate={handleInlineUpdate}
+                  onDelete={setDeleteTarget}
+                  onRequestBulkDelete={setBulkDeleteIds}
+                  onBulkToggleNSFW={handleBulkToggleNSFW}
+                  canEdit={canEdit}
+                  searchQuery={listSearch}
+                  setSearchQuery={setListSearch}
+                  nsfwFilter={listNsfwFilter}
+                  setNsfwFilter={setListNsfwFilter}
+                  recentFilter={listRecentFilter}
+                  setRecentFilter={setListRecentFilter}
+                  sortConfig={listSortConfig}
+                  setSortConfig={setListSortConfig}
+                />
+              </m.div>
+            )}
 
-          {page === "settings" && (
-            <motion.div key="settings" {...pageTransition}>
-              <Settings
-                comics={comics}
-                bulkUpload={bulkUpload}
-                showNotification={showNotification}
-              />
-            </motion.div>
-          )}
+            {page === "settings" && (
+              <m.div key="settings" {...pageTransition}>
+                <Settings
+                  comics={comics}
+                  bulkUpload={bulkUpload}
+                  showNotification={showNotification}
+                />
+              </m.div>
+            )}
 
-          {page === "about" && (
-            <motion.div key="about" {...pageTransition}>
-              <About />
-            </motion.div>
-          )}
-        </AnimatePresence>
+            {page === "about" && (
+              <m.div key="about" {...pageTransition}>
+                <About />
+              </m.div>
+            )}
+          </AnimatePresence>
+        </Suspense>
       </main>
 
       {/* Mobile Bottom Navigation */}
       <NavBar
-        items={navItems}
+        items={NAV_ITEMS}
         activeTab={page}
         onTabChange={handlePageChange}
         className="md:hidden"
@@ -524,11 +610,13 @@ const AppContent = () => {
 
 function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <AppContent />
-      </AuthProvider>
-    </ThemeProvider>
+    <LazyMotion features={domMax} strict>
+      <ThemeProvider>
+        <AuthProvider>
+          <AppContent />
+        </AuthProvider>
+      </ThemeProvider>
+    </LazyMotion>
   );
 }
 

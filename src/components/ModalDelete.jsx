@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m } from "framer-motion";
 import { Trash2 } from "lucide-react";
 
 export const ModalDelete = ({ comic, bulkCount = 0, onConfirm, onCancel }) => {
@@ -17,7 +17,7 @@ export const ModalDelete = ({ comic, bulkCount = 0, onConfirm, onCancel }) => {
   return (
     <AnimatePresence>
       {isOpen && (
-        <motion.div
+        <m.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -25,7 +25,7 @@ export const ModalDelete = ({ comic, bulkCount = 0, onConfirm, onCancel }) => {
           className="fixed inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center z-[var(--z-modal)] p-4"
           onClick={onCancel}
         >
-          <motion.div
+          <m.div
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-delete-title"
@@ -68,8 +68,8 @@ export const ModalDelete = ({ comic, bulkCount = 0, onConfirm, onCancel }) => {
                 {bulkCount > 0 ? `Delete ${bulkCount} Comics` : "Delete Comic"}
               </button>
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

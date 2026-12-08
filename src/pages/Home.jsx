@@ -1,5 +1,5 @@
-import { useState, useMemo } from "react";
-import { motion } from "framer-motion";
+import { useState, useMemo, useCallback } from "react";
+import { m } from "framer-motion";
 import {
   BookOpen,
   Clock,
@@ -9,6 +9,33 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+const dateFormatter = new Intl.DateTimeFormat("en-US", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+const getUpdatedAtMs = (comic) => {
+  if (typeof comic.updatedAtMs === "number") return comic.updatedAtMs;
+  if (!comic.updatedAt) return 0;
+  const parsed = Date.parse(comic.updatedAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const formatDate = (dateString) => {
+  if (!dateString) return "No date";
+  try {
+    const parsed = new Date(dateString);
+    if (Number.isNaN(parsed.getTime())) return "Invalid date";
+    return dateFormatter.format(parsed);
+  } catch {
+    return "Invalid date";
+  }
+};
 
 const CoverPlaceholder = ({ compact = false }) => (
   <div
@@ -35,65 +62,61 @@ export const Home = ({
   const [brokenThumbs, setBrokenThumbs] = useState(() => new Set());
 
   const sortedComics = useMemo(() => {
-    return [...comics].sort((a, b) => {
-      const dateA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-      const dateB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-      return dateB - dateA;
-    });
+    return [...comics].sort((a, b) => getUpdatedAtMs(b) - getUpdatedAtMs(a));
   }, [comics]);
 
   const spotlightComic = sortedComics[0] || null;
-  const recentShelf = sortedComics.slice(1, 7);
+  const recentShelf = useMemo(() => sortedComics.slice(1, 7), [sortedComics]);
 
   const stats = useMemo(() => {
     const total = comics.length;
-    const nsfwCount = comics.filter((c) => c.isNSFW).length;
-    const normalCount = total - nsfwCount;
+    let nsfwCount = 0;
+    let addedWeek = 0;
+    let addedMonth = 0;
 
     const now = Date.now();
-    const oneWeekAgo = now - 7 * 24 * 60 * 60 * 1000;
-    const oneMonthAgo = now - 30 * 24 * 60 * 60 * 1000;
+    const oneWeekAgo = now - SEVEN_DAYS_MS;
+    const oneMonthAgo = now - THIRTY_DAYS_MS;
 
-    const addedWeek = comics.filter((c) => {
-      const time = c.updatedAt ? new Date(c.updatedAt).getTime() : 0;
-      return time >= oneWeekAgo;
-    }).length;
+    for (let i = 0; i < total; i++) {
+      const c = comics[i];
+      if (c.isNSFW) nsfwCount++;
+      const time = getUpdatedAtMs(c);
+      if (time >= oneMonthAgo) {
+        addedMonth++;
+        if (time >= oneWeekAgo) addedWeek++;
+      }
+    }
 
-    const addedMonth = comics.filter((c) => {
-      const time = c.updatedAt ? new Date(c.updatedAt).getTime() : 0;
-      return time >= oneMonthAgo;
-    }).length;
-
-    return { total, normalCount, nsfwCount, addedWeek, addedMonth };
+    return {
+      total,
+      normalCount: total - nsfwCount,
+      nsfwCount,
+      addedWeek,
+      addedMonth,
+    };
   }, [comics]);
 
-  const formatDate = (dateString) => {
-    if (!dateString) return "No date";
-    try {
-      return new Date(dateString).toLocaleDateString("en-US", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      });
-    } catch {
-      return "Invalid date";
-    }
-  };
-
-  const handleMarkBrokenThumb = (id) => {
+  const handleMarkBrokenThumb = useCallback((id) => {
     setBrokenThumbs((prev) => {
+      if (prev.has(id)) return prev;
       const next = new Set(prev);
       next.add(id);
       return next;
     });
-  };
+  }, []);
 
-  const handleQuickPlusOne = async (comic) => {
-    if (!canEdit || !onIncrementEpisode) return;
-    setIncrementingId(comic.id);
-    await onIncrementEpisode(comic.id, { episode: (parseInt(comic.episode, 10) || 0) + 1 });
-    setIncrementingId(null);
-  };
+  const handleQuickPlusOne = useCallback(
+    async (comic) => {
+      if (!canEdit || !onIncrementEpisode) return;
+      setIncrementingId(comic.id);
+      await onIncrementEpisode(comic.id, {
+        episode: (parseInt(comic.episode, 10) || 0) + 1,
+      });
+      setIncrementingId(null);
+    },
+    [canEdit, onIncrementEpisode]
+  );
 
   return (
     <div className="w-full space-y-10">
@@ -135,7 +158,7 @@ export const Home = ({
         className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
       >
         {/* Spotlight Latest Comic */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
@@ -182,6 +205,7 @@ export const Home = ({
                     width={144}
                     height={202}
                     fetchPriority="high"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                     onError={() => handleMarkBrokenThumb(spotlightComic.id)}
@@ -260,10 +284,10 @@ export const Home = ({
               )}
             </div>
           )}
-        </motion.div>
+        </m.div>
 
         {/* Archive Summary (Flat hairline rows, no card-in-card, zero NSFW hint for guests) */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
@@ -318,7 +342,7 @@ export const Home = ({
               <span>Guest Mode (View Only): browsing catalog without editing permissions.</span>
             </div>
           )}
-        </motion.div>
+        </m.div>
       </section>
 
       {/* Recent Shelf */}
@@ -339,7 +363,7 @@ export const Home = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {recentShelf.map((comic, idx) => (
-              <motion.a
+              <m.a
                 key={comic.id}
                 href={comic.link}
                 target="_blank"
@@ -361,6 +385,7 @@ export const Home = ({
                       width={56}
                       height={80}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
                       onError={() => handleMarkBrokenThumb(comic.id)}
@@ -386,7 +411,7 @@ export const Home = ({
                   </div>
                   <div className="text-xs text-ink-muted">{formatDate(comic.updatedAt)}</div>
                 </div>
-              </motion.a>
+              </m.a>
             ))}
           </div>
         </section>

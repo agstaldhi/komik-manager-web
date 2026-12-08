@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useDeferredValue, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m } from "framer-motion";
 import {
   BookOpen,
   Plus,
@@ -15,6 +15,22 @@ import {
 import { ComicTable } from "../components/ComicTable";
 
 const BATCH_SIZE = 25;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const titleCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+const getUpdatedAtMs = (comic) => {
+  if (typeof comic.updatedAtMs === "number") return comic.updatedAtMs;
+  if (!comic.updatedAt) return 0;
+  const parsed = Date.parse(comic.updatedAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const getSearchText = (comic) => {
+  if (typeof comic.searchText === "string") return comic.searchText;
+  return [comic.title || "", ...(comic.alternativeTitles || []), comic.link || ""]
+    .join("\u0000")
+    .toLowerCase();
+};
 
 export const List = ({
   comics,
@@ -51,6 +67,8 @@ export const List = ({
   const sortConfig = propSortConfig !== undefined ? propSortConfig : localSortConfig;
   const setSortConfig = propSetSortConfig !== undefined ? propSetSortConfig : setLocalSortConfig;
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
   const [selectedIds, setSelectedIds] = useState([]);
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
@@ -58,8 +76,12 @@ export const List = ({
   const loadMoreRef = useRef(null);
 
   useEffect(() => {
-    const validIds = new Set(comics.map((c) => c.id));
-    setSelectedIds((prev) => prev.filter((id) => validIds.has(id)));
+    setSelectedIds((prev) => {
+      if (prev.length === 0) return prev;
+      const validIds = new Set(comics.map((c) => c.id));
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
   }, [comics]);
 
   useEffect(() => {
@@ -75,34 +97,30 @@ export const List = ({
 
   useEffect(() => {
     setVisibleCount(BATCH_SIZE);
-  }, [searchQuery, nsfwFilter, recentFilter, sortConfig]);
+  }, [deferredSearchQuery, nsfwFilter, recentFilter, sortConfig]);
 
-  const handleSort = (key) => {
-    let direction = "asc";
-    if (sortConfig.key === key && sortConfig.direction === "asc") {
-      direction = "desc";
-    }
-    setSortConfig({ key, direction });
-  };
+  const handleSort = useCallback(
+    (key) => {
+      const direction =
+        sortConfig.key === key && sortConfig.direction === "asc" ? "desc" : "asc";
+      setSortConfig({ key, direction });
+    },
+    [sortConfig.key, sortConfig.direction, setSortConfig]
+  );
 
-  const handleResetFilters = () => {
+  const handleResetFilters = useCallback(() => {
     setSearchQuery("");
     setNsfwFilter("all");
     setRecentFilter(false);
-  };
+  }, [setSearchQuery, setNsfwFilter, setRecentFilter]);
 
   const filteredComics = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const q = deferredSearchQuery.trim().toLowerCase();
+    const oneWeekAgo = Date.now() - SEVEN_DAYS_MS;
 
     const filtered = comics.filter((comic) => {
-      if (q) {
-        const matchesTitle = (comic.title || "").toLowerCase().includes(q);
-        const matchesAlt = (comic.alternativeTitles || []).some((alt) =>
-          alt.toLowerCase().includes(q)
-        );
-        const matchesLink = (comic.link || "").toLowerCase().includes(q);
-        if (!matchesTitle && !matchesAlt && !matchesLink) return false;
+      if (q && !getSearchText(comic).includes(q)) {
+        return false;
       }
 
       if (canEdit) {
@@ -110,9 +128,8 @@ export const List = ({
         if (nsfwFilter === "nsfw" && !comic.isNSFW) return false;
       }
 
-      if (recentFilter) {
-        const updated = comic.updatedAt ? new Date(comic.updatedAt).getTime() : 0;
-        if (updated < oneWeekAgo) return false;
+      if (recentFilter && getUpdatedAtMs(comic) < oneWeekAgo) {
+        return false;
       }
 
       return true;
@@ -122,7 +139,7 @@ export const List = ({
       filtered.sort((a, b) => {
         const dir = sortConfig.direction === "asc" ? 1 : -1;
         if (sortConfig.key === "title") {
-          return (a.title || "").localeCompare(b.title || "") * dir;
+          return titleCollator.compare(a.title || "", b.title || "") * dir;
         }
         if (sortConfig.key === "episode") {
           return ((a.episode || 0) - (b.episode || 0)) * dir;
@@ -131,16 +148,14 @@ export const List = ({
           return ((a.isNSFW ? 1 : 0) - (b.isNSFW ? 1 : 0)) * dir;
         }
         if (sortConfig.key === "updatedAt" || sortConfig.key === "status") {
-          const tA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-          const tB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-          return (tA - tB) * dir;
+          return (getUpdatedAtMs(a) - getUpdatedAtMs(b)) * dir;
         }
         return 0;
       });
     }
 
     return filtered;
-  }, [comics, searchQuery, nsfwFilter, recentFilter, sortConfig, canEdit]);
+  }, [comics, deferredSearchQuery, nsfwFilter, recentFilter, sortConfig, canEdit]);
 
   const visibleComics = useMemo(() => {
     return filteredComics.slice(0, visibleCount);
@@ -166,19 +181,22 @@ export const List = ({
     return () => observer.disconnect();
   }, [hasMore, loading, filteredComics.length]);
 
-  const handleToggleSelect = (id) => {
+  const handleToggleSelect = useCallback((id) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-  };
+  }, []);
 
-  const handleToggleSelectAll = (checked) => {
-    if (checked) {
-      setSelectedIds(visibleComics.map((c) => c.id));
-    } else {
-      setSelectedIds([]);
-    }
-  };
+  const handleToggleSelectAll = useCallback(
+    (checked) => {
+      if (checked) {
+        setSelectedIds(visibleComics.map((c) => c.id));
+      } else {
+        setSelectedIds([]);
+      }
+    },
+    [visibleComics]
+  );
 
   const activeFilterCount =
     (canEdit && nsfwFilter !== "all" ? 1 : 0) + (recentFilter ? 1 : 0);
@@ -454,7 +472,7 @@ export const List = ({
           <>
             <AnimatePresence>
               {canEdit && selectedIds.length > 0 && (
-                <motion.div
+                <m.div
                   role="region"
                   aria-label="Bulk actions for selected comics"
                   initial={{ opacity: 0, y: 20 }}
@@ -507,14 +525,14 @@ export const List = ({
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
-                </motion.div>
+                </m.div>
               )}
             </AnimatePresence>
 
             <AnimatePresence>
               {isFilterSheetOpen && (
                 <div className="fixed inset-0 z-[var(--z-sheet)] flex items-end sm:hidden">
-                  <motion.div
+                  <m.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
@@ -523,7 +541,7 @@ export const List = ({
                     className="absolute inset-0 bg-black/55"
                   />
 
-                  <motion.div
+                  <m.div
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="filter-sheet-title"
@@ -649,7 +667,7 @@ export const List = ({
                         Apply ({filteredComics.length})
                       </button>
                     </div>
-                  </motion.div>
+                  </m.div>
                 </div>
               )}
             </AnimatePresence>

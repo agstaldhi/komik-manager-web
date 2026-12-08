@@ -1,5 +1,4 @@
-import { useState, useRef, useEffect } from "react";
-import { motion } from "framer-motion";
+import { memo, useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -11,11 +10,242 @@ import {
   Trash2,
 } from "lucide-react";
 
-const isRecentlyUpdated = (dateString) => {
-  if (!dateString) return false;
-  const time = new Date(dateString).getTime();
-  return !isNaN(time) && Date.now() - time <= 7 * 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+const getUpdatedAtMs = (comic) => {
+  if (typeof comic.updatedAtMs === "number") return comic.updatedAtMs;
+  if (!comic.updatedAt) return 0;
+  const parsed = Date.parse(comic.updatedAt);
+  return Number.isNaN(parsed) ? 0 : parsed;
 };
+
+const ComicRow = memo(function ComicRow({
+  comic,
+  canEdit,
+  isSelected,
+  isBrokenThumb,
+  isEditingThisEp,
+  editingEpValue,
+  isSavingThis,
+  isFlashingSaved,
+  recent,
+  inlineInputRef,
+  onToggleSelect,
+  onMarkBrokenThumb,
+  onToggleStatus,
+  onStartInlineEp,
+  onEditingEpValueChange,
+  onCommitInlineEp,
+  onCancelInlineEp,
+  onEdit,
+  onDelete,
+}) {
+  return (
+    <tr
+      className={`comic-row-card transition-colors duration-150 ${
+        isSelected
+          ? "is-selected bg-accent-soft"
+          : "sm:hover:bg-[var(--bg-hover)]"
+      }`}
+    >
+      {canEdit && (
+        <td className="col-primary col-sticky-check sm:px-3 sm:py-3.5 sm:text-center sm:align-middle order-1 w-auto">
+          <label className="touch-target sm:mx-auto cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isSelected}
+              onChange={() => onToggleSelect(comic.id)}
+              aria-label={`Select ${comic.title}`}
+              className="w-4 h-4 rounded accent-[var(--accent)]"
+            />
+          </label>
+        </td>
+      )}
+
+      <td
+        className={`col-primary col-sticky-id col-sticky-edge sm:px-4 sm:py-3.5 sm:align-middle order-2 flex-1 min-w-0 ${
+          canEdit ? "has-check" : ""
+        }`}
+      >
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-12 h-16 rounded-[8px] overflow-hidden border border-line-subtle bg-subtle flex-shrink-0 flex items-center justify-center">
+            {comic.thumbnail && !isBrokenThumb ? (
+              <img
+                src={comic.thumbnail}
+                alt={`${comic.title} cover`}
+                width={48}
+                height={64}
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+                onError={() => onMarkBrokenThumb(comic.id)}
+              />
+            ) : (
+              <BookOpen className="w-4 h-4 text-ink-muted" aria-hidden="true" />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <a
+              href={comic.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-sm sm:text-[15px] text-ink-primary hover:text-accent transition-colors duration-150 leading-snug break-words"
+            >
+              <span className="break-words">{comic.title}</span>
+              <ExternalLink
+                className="inline w-3.5 h-3.5 ml-1.5 -mt-0.5 text-ink-muted"
+                aria-hidden="true"
+              />
+            </a>
+
+            {comic.alternativeTitles?.length > 0 && (
+              <p className="text-xs text-ink-muted leading-snug line-clamp-2 sm:line-clamp-1">
+                {comic.alternativeTitles.join(", ")}
+              </p>
+            )}
+          </div>
+        </div>
+      </td>
+
+      {/* Status Badge (Guests see only Recent / Listed with zero hint of 18+) */}
+      <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle order-3 w-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canEdit ? (
+            <>
+              <button
+                type="button"
+                onDoubleClick={() => onToggleStatus(comic)}
+                title="Double-click to toggle Safe / 18+"
+                aria-label={`Status for ${comic.title}: ${
+                  comic.isNSFW ? "18+" : "Safe"
+                }. Double-click to toggle.`}
+                className={`min-h-[28px] px-2.5 py-0.5 rounded-full text-xs font-bold transition-colors duration-150 ${
+                  comic.isNSFW
+                    ? "bg-danger-soft text-danger"
+                    : "bg-accent-soft text-accent"
+                }`}
+              >
+                {comic.isNSFW ? "18+" : "Safe"}
+              </button>
+              {recent && (
+                <span className="inline-flex items-center min-h-[24px] px-2 py-0.5 rounded-[6px] bg-warning-soft text-warning text-[11px] font-bold">
+                  New
+                </span>
+              )}
+            </>
+          ) : (
+            <span
+              className={`inline-flex items-center min-h-[28px] px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                recent
+                  ? "bg-accent-soft text-accent"
+                  : "bg-subtle text-ink-secondary"
+              }`}
+            >
+              {recent ? "Recent" : "Listed"}
+            </span>
+          )}
+        </div>
+      </td>
+
+      <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle sm:text-right order-4 w-full sm:w-auto pt-2.5 sm:pt-3.5 border-t sm:border-t-0 border-line-subtle">
+        <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-2 ml-auto">
+            {isFlashingSaved && (
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-accent">
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Saved</span>
+              </span>
+            )}
+            {isSavingThis && (
+              <span className="text-xs font-medium text-ink-muted">Saving...</span>
+            )}
+
+            {isEditingThisEp ? (
+              <div className="inline-flex items-center gap-1.5">
+                <label htmlFor={`inline-ep-${comic.id}`} className="sr-only">
+                  Episode for {comic.title}
+                </label>
+                <input
+                  ref={inlineInputRef}
+                  id={`inline-ep-${comic.id}`}
+                  type="number"
+                  min="0"
+                  value={editingEpValue}
+                  onChange={(e) => onEditingEpValueChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      onCommitInlineEp(comic);
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      onCancelInlineEp();
+                    }
+                  }}
+                  onBlur={() => onCommitInlineEp(comic)}
+                  className="w-20 min-h-[38px] px-2.5 py-1 text-right font-bold tabular-nums rounded-[8px] border border-accent bg-canvas text-ink-primary text-sm"
+                />
+              </div>
+            ) : canEdit ? (
+              <button
+                type="button"
+                onDoubleClick={() => onStartInlineEp(comic)}
+                title="Double-click to edit episode inline"
+                aria-label={`Episode ${comic.episode} for ${comic.title}. Double-click to edit inline.`}
+                className="min-h-[38px] px-2.5 py-1 rounded-[8px] hover:bg-subtle text-right font-bold tabular-nums text-ink-primary transition-colors duration-150 inline-flex items-center gap-1.5"
+              >
+                <span className="sm:hidden text-xs font-medium text-ink-muted">Ep.</span>
+                <span className="text-base sm:text-sm font-extrabold">{comic.episode}</span>
+              </button>
+            ) : (
+              <span className="font-extrabold text-base sm:text-sm text-ink-primary tabular-nums">
+                <span className="sm:hidden text-xs font-medium text-ink-muted mr-1">
+                  Ep.
+                </span>
+                {comic.episode}
+              </span>
+            )}
+          </div>
+        </div>
+      </td>
+
+      {canEdit && (
+        <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle sm:text-right order-6 w-full sm:w-auto pt-2 sm:pt-3.5 border-t sm:border-t-0 border-line-subtle">
+          <div className="flex items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => onStartInlineEp(comic)}
+              aria-label={`Quick edit episode for ${comic.title}`}
+              title="Quick edit episode"
+              className="touch-target px-2.5 rounded-[8px] border border-line-subtle bg-subtle hover:bg-canvas text-xs font-bold text-ink-secondary hover:text-accent transition-colors duration-150 sm:hidden"
+            >
+              Edit Ep
+            </button>
+            <button
+              type="button"
+              onClick={() => onEdit(comic)}
+              aria-label={`Edit ${comic.title}`}
+              title={`Edit ${comic.title}`}
+              className="touch-target rounded-[8px] border border-line-subtle bg-subtle hover:border-accent hover:text-accent text-ink-secondary transition-colors duration-150"
+            >
+              <Edit3 className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(comic)}
+              aria-label={`Delete ${comic.title}`}
+              title={`Delete ${comic.title}`}
+              className="touch-target rounded-[8px] border border-line-subtle bg-subtle hover:border-danger hover:text-danger text-ink-secondary transition-colors duration-150"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        </td>
+      )}
+    </tr>
+  );
+});
 
 export const ComicTable = ({
   comics,
@@ -32,6 +262,7 @@ export const ComicTable = ({
 }) => {
   const tableWrapRef = useRef(null);
   const inlineInputRef = useRef(null);
+  const flashTimerRef = useRef(null);
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [brokenThumbs, setBrokenThumbs] = useState(() => new Set());
@@ -41,11 +272,17 @@ export const ComicTable = ({
   const [savingId, setSavingId] = useState(null);
   const [savedFlashId, setSavedFlashId] = useState(null);
 
-  const selectedSet = new Set(selectedIds);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allVisibleSelected =
     comics.length > 0 && comics.every((comic) => selectedSet.has(comic.id));
   const someVisibleSelected =
     comics.some((comic) => selectedSet.has(comic.id)) && !allVisibleSelected;
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (editingEpId && inlineInputRef.current) {
@@ -54,52 +291,80 @@ export const ComicTable = ({
     }
   }, [editingEpId]);
 
-  const handleTableScroll = (e) => {
-    setIsScrolled(e.currentTarget.scrollLeft > 0);
-  };
+  const handleTableScroll = useCallback((e) => {
+    const scrolled = e.currentTarget.scrollLeft > 0;
+    setIsScrolled((prev) => (prev === scrolled ? prev : scrolled));
+  }, []);
 
-  const startInlineEpisodeEdit = (comic) => {
-    if (!canEdit) return;
-    setEditingEpId(comic.id);
-    setEditingEpValue(String(comic.episode ?? 0));
-  };
+  const handleMarkBrokenThumb = useCallback((id) => {
+    setBrokenThumbs((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
-  const cancelInlineEpisodeEdit = () => {
+  const startInlineEpisodeEdit = useCallback(
+    (comic) => {
+      if (!canEdit) return;
+      setEditingEpId(comic.id);
+      setEditingEpValue(String(comic.episode ?? 0));
+    },
+    [canEdit]
+  );
+
+  const cancelInlineEpisodeEdit = useCallback(() => {
     setEditingEpId(null);
     setEditingEpValue("");
-  };
+  }, []);
 
-  const commitInlineEpisodeEdit = async (comic) => {
-    if (editingEpId !== comic.id) return;
-    const parsed = parseInt(editingEpValue, 10);
-    if (isNaN(parsed) || parsed < 0 || parsed === comic.episode) {
-      cancelInlineEpisodeEdit();
-      return;
-    }
-    setSavingId(comic.id);
-    setEditingEpId(null);
-    const res = await onInlineUpdate(comic.id, { episode: parsed });
-    setSavingId(null);
-    if (res?.success) {
-      setSavedFlashId(comic.id);
-      setTimeout(() => {
-        setSavedFlashId((prev) => (prev === comic.id ? null : prev));
-      }, 1800);
-    }
-  };
+  const triggerSavedFlash = useCallback((comicId) => {
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    setSavedFlashId(comicId);
+    flashTimerRef.current = setTimeout(() => {
+      setSavedFlashId((prev) => (prev === comicId ? null : prev));
+    }, 1800);
+  }, []);
 
-  const handleInlineStatusToggle = async (comic) => {
-    if (!canEdit) return;
-    setSavingId(comic.id);
-    const res = await onInlineUpdate(comic.id, { isNSFW: !comic.isNSFW });
-    setSavingId(null);
-    if (res?.success) {
-      setSavedFlashId(comic.id);
-      setTimeout(() => {
-        setSavedFlashId((prev) => (prev === comic.id ? null : prev));
-      }, 1800);
-    }
-  };
+  const commitInlineEpisodeEdit = useCallback(
+    async (comic) => {
+      if (editingEpId !== comic.id) return;
+      const parsed = parseInt(editingEpValue, 10);
+      if (isNaN(parsed) || parsed < 0 || parsed === comic.episode) {
+        cancelInlineEpisodeEdit();
+        return;
+      }
+      setSavingId(comic.id);
+      setEditingEpId(null);
+      const res = await onInlineUpdate(comic.id, { episode: parsed });
+      setSavingId(null);
+      if (res?.success) {
+        triggerSavedFlash(comic.id);
+      }
+    },
+    [editingEpId, editingEpValue, cancelInlineEpisodeEdit, onInlineUpdate, triggerSavedFlash]
+  );
+
+  const handleInlineStatusToggle = useCallback(
+    async (comic) => {
+      if (!canEdit) return;
+      setSavingId(comic.id);
+      const res = await onInlineUpdate(comic.id, { isNSFW: !comic.isNSFW });
+      setSavingId(null);
+      if (res?.success) {
+        triggerSavedFlash(comic.id);
+      }
+    },
+    [canEdit, onInlineUpdate, triggerSavedFlash]
+  );
+
+  const handleToggleSelectRow = useCallback(
+    (id) => {
+      if (onToggleSelect) onToggleSelect(id);
+    },
+    [onToggleSelect]
+  );
 
   const renderSortIcon = (key) => {
     if (sortConfig?.key !== key) {
@@ -116,6 +381,8 @@ export const ComicTable = ({
     if (sortConfig?.key !== key) return "none";
     return sortConfig.direction === "asc" ? "ascending" : "descending";
   };
+
+  const oneWeekAgoMs = Date.now() - SEVEN_DAYS_MS;
 
   return (
     <div
@@ -230,228 +497,30 @@ export const ComicTable = ({
             ))
           ) : (
             comics.map((comic) => {
-              const isSelected = selectedSet.has(comic.id);
-              const recent = isRecentlyUpdated(comic.updatedAt);
               const isEditingThisEp = editingEpId === comic.id;
-              const isSavingThis = savingId === comic.id;
-              const isFlashingSaved = savedFlashId === comic.id;
-
               return (
-                <motion.tr
+                <ComicRow
                   key={comic.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className={`comic-row-card transition-colors duration-150 ${
-                    isSelected
-                      ? "is-selected bg-accent-soft"
-                      : "sm:hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  {canEdit && (
-                    <td className="col-primary col-sticky-check sm:px-3 sm:py-3.5 sm:text-center sm:align-middle order-1 w-auto">
-                      <label className="touch-target sm:mx-auto cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => onToggleSelect && onToggleSelect(comic.id)}
-                          aria-label={`Select ${comic.title}`}
-                          className="w-4 h-4 rounded accent-[var(--accent)]"
-                        />
-                      </label>
-                    </td>
-                  )}
-
-                  <td
-                    className={`col-primary col-sticky-id col-sticky-edge sm:px-4 sm:py-3.5 sm:align-middle order-2 flex-1 min-w-0 ${
-                      canEdit ? "has-check" : ""
-                    }`}
-                  >
-                    <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                      <div className="w-12 h-16 rounded-[8px] overflow-hidden border border-line-subtle bg-subtle flex-shrink-0 flex items-center justify-center">
-                        {comic.thumbnail && !brokenThumbs.has(comic.id) ? (
-                          <img
-                            src={comic.thumbnail}
-                            alt={`${comic.title} cover`}
-                            width={48}
-                            height={64}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            onError={() =>
-                              setBrokenThumbs((prev) => {
-                                const next = new Set(prev);
-                                next.add(comic.id);
-                                return next;
-                              })
-                            }
-                          />
-                        ) : (
-                          <BookOpen className="w-4 h-4 text-ink-muted" aria-hidden="true" />
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <a
-                          href={comic.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-bold text-sm sm:text-[15px] text-ink-primary hover:text-accent transition-colors duration-150 leading-snug break-words"
-                        >
-                          <span className="break-words">{comic.title}</span>
-                          <ExternalLink
-                            className="inline w-3.5 h-3.5 ml-1.5 -mt-0.5 text-ink-muted"
-                            aria-hidden="true"
-                          />
-                        </a>
-
-                        {comic.alternativeTitles?.length > 0 && (
-                          <p className="text-xs text-ink-muted leading-snug line-clamp-2 sm:line-clamp-1">
-                            {comic.alternativeTitles.join(", ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-
-                  {/* Status Badge (Guests see only Recent / Archived with zero hint of 18+) */}
-                  <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle order-3 w-auto">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {canEdit ? (
-                        <>
-                          <button
-                            type="button"
-                            onDoubleClick={() => handleInlineStatusToggle(comic)}
-                            onClick={(e) => {
-                              if (e.detail === 1) return;
-                            }}
-                            title="Double-click to toggle Safe / 18+"
-                            aria-label={`Status for ${comic.title}: ${
-                              comic.isNSFW ? "18+" : "Safe"
-                            }. Double-click to toggle.`}
-                            className={`min-h-[28px] px-2.5 py-0.5 rounded-full text-xs font-bold transition-colors duration-150 ${
-                              comic.isNSFW
-                                ? "bg-danger-soft text-danger"
-                                : "bg-accent-soft text-accent"
-                            }`}
-                          >
-                            {comic.isNSFW ? "18+" : "Safe"}
-                          </button>
-                          {recent && (
-                            <span className="inline-flex items-center min-h-[24px] px-2 py-0.5 rounded-[6px] bg-warning-soft text-warning text-[11px] font-bold">
-                              New
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center min-h-[28px] px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            recent
-                              ? "bg-accent-soft text-accent"
-                              : "bg-subtle text-ink-secondary"
-                          }`}
-                        >
-                          {recent ? "Recent" : "Listed"}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle sm:text-right order-4 w-full sm:w-auto pt-2.5 sm:pt-3.5 border-t sm:border-t-0 border-line-subtle">
-                    <div className="flex items-center justify-end gap-2">
-                      <div className="flex items-center justify-end gap-2 ml-auto">
-                        {isFlashingSaved && (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-accent">
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Saved</span>
-                          </span>
-                        )}
-                        {isSavingThis && (
-                          <span className="text-xs font-medium text-ink-muted">Saving...</span>
-                        )}
-
-                        {isEditingThisEp ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <label htmlFor={`inline-ep-${comic.id}`} className="sr-only">
-                              Episode for {comic.title}
-                            </label>
-                            <input
-                              ref={inlineInputRef}
-                              id={`inline-ep-${comic.id}`}
-                              type="number"
-                              min="0"
-                              value={editingEpValue}
-                              onChange={(e) => setEditingEpValue(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  commitInlineEpisodeEdit(comic);
-                                } else if (e.key === "Escape") {
-                                  e.preventDefault();
-                                  cancelInlineEpisodeEdit();
-                                }
-                              }}
-                              onBlur={() => commitInlineEpisodeEdit(comic)}
-                              className="w-20 min-h-[38px] px-2.5 py-1 text-right font-bold tabular-nums rounded-[8px] border border-accent bg-canvas text-ink-primary text-sm"
-                            />
-                          </div>
-                        ) : canEdit ? (
-                          <button
-                            type="button"
-                            onDoubleClick={() => startInlineEpisodeEdit(comic)}
-                            title="Double-click to edit episode inline"
-                            aria-label={`Episode ${comic.episode} for ${comic.title}. Double-click to edit inline.`}
-                            className="min-h-[38px] px-2.5 py-1 rounded-[8px] hover:bg-subtle text-right font-bold tabular-nums text-ink-primary transition-colors duration-150 inline-flex items-center gap-1.5"
-                          >
-                            <span className="sm:hidden text-xs font-medium text-ink-muted">Ep.</span>
-                            <span className="text-base sm:text-sm font-extrabold">{comic.episode}</span>
-                          </button>
-                        ) : (
-                          <span className="font-extrabold text-base sm:text-sm text-ink-primary tabular-nums">
-                            <span className="sm:hidden text-xs font-medium text-ink-muted mr-1">
-                              Ep.
-                            </span>
-                            {comic.episode}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-
-                  {canEdit && (
-                    <td className="col-primary sm:px-4 sm:py-3.5 sm:align-middle sm:text-right order-6 w-full sm:w-auto pt-2 sm:pt-3.5 border-t sm:border-t-0 border-line-subtle">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => startInlineEpisodeEdit(comic)}
-                          aria-label={`Quick edit episode for ${comic.title}`}
-                          title="Quick edit episode"
-                          className="touch-target px-2.5 rounded-[8px] border border-line-subtle bg-subtle hover:bg-canvas text-xs font-bold text-ink-secondary hover:text-accent transition-colors duration-150 sm:hidden"
-                        >
-                          Edit Ep
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onEdit(comic)}
-                          aria-label={`Edit ${comic.title}`}
-                          title={`Edit ${comic.title}`}
-                          className="touch-target rounded-[8px] border border-line-subtle bg-subtle hover:border-accent hover:text-accent text-ink-secondary transition-colors duration-150"
-                        >
-                          <Edit3 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(comic)}
-                          aria-label={`Delete ${comic.title}`}
-                          title={`Delete ${comic.title}`}
-                          className="touch-target rounded-[8px] border border-line-subtle bg-subtle hover:border-danger hover:text-danger text-ink-secondary transition-colors duration-150"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  )}
-                </motion.tr>
+                  comic={comic}
+                  canEdit={canEdit}
+                  isSelected={selectedSet.has(comic.id)}
+                  isBrokenThumb={brokenThumbs.has(comic.id)}
+                  isEditingThisEp={isEditingThisEp}
+                  editingEpValue={isEditingThisEp ? editingEpValue : ""}
+                  isSavingThis={savingId === comic.id}
+                  isFlashingSaved={savedFlashId === comic.id}
+                  recent={getUpdatedAtMs(comic) >= oneWeekAgoMs}
+                  inlineInputRef={inlineInputRef}
+                  onToggleSelect={handleToggleSelectRow}
+                  onMarkBrokenThumb={handleMarkBrokenThumb}
+                  onToggleStatus={handleInlineStatusToggle}
+                  onStartInlineEp={startInlineEpisodeEdit}
+                  onEditingEpValueChange={setEditingEpValue}
+                  onCommitInlineEp={commitInlineEpisodeEdit}
+                  onCancelInlineEp={cancelInlineEpisodeEdit}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                />
               );
             })
           )}

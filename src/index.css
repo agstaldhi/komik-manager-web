@@ -120,18 +120,23 @@
 }
 
 .ambient-orb-primary {
-  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 68%);
-  filter: blur(42px);
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 72%);
   will-change: transform;
   animation: ambient-drift-a 24s ease-in-out infinite;
 }
 
 .ambient-orb-secondary {
-  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 74%);
   opacity: 0.75;
-  filter: blur(48px);
   will-change: transform;
   animation: ambient-drift-b 30s ease-in-out infinite;
+}
+
+/* Instant atomic theme swap without per-element color transition lag */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }
 
 /* Skip link for keyboard accessibility */

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, m } from "framer-motion";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 
 export const Toast = ({ notification, onClose }) => {
@@ -7,7 +7,7 @@ export const Toast = ({ notification, onClose }) => {
   return (
     <AnimatePresence>
       {notification && (
-        <motion.div
+        <m.div
           role="status"
           aria-live="polite"
           initial={{ opacity: 0, y: -12, scale: 0.97 }}
@@ -34,7 +34,7 @@ export const Toast = ({ notification, onClose }) => {
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

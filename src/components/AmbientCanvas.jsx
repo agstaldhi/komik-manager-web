@@ -2,6 +2,7 @@ export const AmbientCanvas = () => {
   return (
     <div
       aria-hidden="true"
+      style={{ contain: "strict" }}
       className="fixed inset-0 overflow-hidden pointer-events-none z-0 select-none"
     >
       {/* Subtle masked comic halftone perimeter */}
